@@ -8,7 +8,7 @@ test("English and Korean pages contain prerendered content and canonical metadat
     assert.ok(html.includes('<html lang="'+lang+'">'));
     assert.ok(html.includes('<h1'));
     assert.ok(html.includes('rel="canonical" href="'+canonical+'"'));
-    for (const id of ["products","ecosystem","open-source","engineering"]) assert.ok(html.includes('id="'+id+'"'));
+    for (const id of ["ecosystem","copc","tools","products","engineering","open-source"]) assert.ok(html.includes('id="'+id+'"'));
     assert.ok(html.includes("https://studio.frillab.com"));
     assert.ok(html.includes("https://github.com/FrilLab/frilassets"));
   }
@@ -59,17 +59,29 @@ test("static delivery preserves defense-in-depth headers and no runtime Worker",
   assert.equal(config.assets.directory, "./dist");
 });
 
-test("ecosystem resources are prerendered with review evidence and honest empty states", () => {
+test("homepage has distinct groups and no resource catalog or install examples", () => {
+  const groups = {
+    ecosystem: ["FrilAssets","FrilAdd","FrilCraft","FrilRegistry","FrilRemotion"],
+    copc: ["COPC Adapter","COPC Tiles","COPC Tiles Validate"],
+    tools: ["FrilLens","FrilSub","FrilVault","DustFril","Frilume"],
+    products: ["FrilStudio","FrilDay","Sisyphus Academy"],
+  };
   for (const path of ["dist/index.html","dist/ko.html"]) {
     const html=read(path);
-    assert.ok(html.includes('id="resources"'));
-    for (const value of ["FrilAssets","FrilAdd","FrilCraft","FrilRegistry","FrilRemotion","FrilLens","FrilSub","Envelope Reveal","Wedding Journey","2026-12-01","a5e57a4cda0a12c4dcce906ea98d20a94f1346a5","daa28348c53e1db8c612ab655d282e0d54c93352","https://registry.frillab.com/registries.json","--dry-run"]) assert.ok(html.includes(value),value);
+    for (const [id,names] of Object.entries(groups)) {
+      const start=html.indexOf('<section id="'+id+'"');
+      assert.ok(start>=0,id);
+      const end=html.indexOf("</section>",start);
+      assert.ok(end>start,id);
+      const section=html.slice(start,end);
+      for (const name of names) assert.ok(section.includes(">"+name+"<"),name);
+      for (const [otherId,otherNames] of Object.entries(groups)) {
+        if(otherId!==id) for (const name of otherNames) assert.ok(!section.includes(">"+name+"<"),name+" in "+id);
+      }
+    }
+    for (const removed of ['id="resources"','href="#resources"','id="project-search"',"Envelope Reveal","Wedding Journey","--dry-run","registry/public/assets.json"]) assert.ok(!html.includes(removed),removed);
     assert.ok(html.includes('aria-pressed="true"'));
-    assert.ok(!html.includes("https://github.com/FrilLab/frilstudio"));
   }
-  assert.ok(read("dist/index.html").includes("Source registry only"));
-  assert.ok(read("dist/index.html").includes("No released assets"));
-  assert.ok(read("dist/ko.html").includes("소스 레지스트리 전용"));
 });
 
 test("service destinations and public repository links are separately prerendered", () => {
@@ -78,7 +90,6 @@ test("service destinations and public repository links are separately prerendere
     for (const sub of ["assets","add","craft","registry","remotion","studio","lens","sub","vault","dust","ume","day","sisyphus","copc-adapter","copc-tiles","copc-tiles-validate","docs"]) assert.ok(html.includes('href="https://'+sub+'.frillab.com"'),sub);
     for (const repo of ["frilassets","friladd","frilcraft","frilregistry","frilremotion","frillens","frilsub","frilvault","dustfril","frilume","frilday","sisyphus","copc-adapter","copc-tiles","copc-tiles-validate","Engineering-Standard","frillab"]) assert.ok(html.includes('href="https://github.com/FrilLab/'+repo+'"'),repo);
     for (const repo of ["frilstudio","frilingo","taegeuk-defense","Polity","people-unfold",".github-private"]) assert.ok(!html.includes("https://github.com/FrilLab/"+repo),repo);
-    assert.ok(html.includes('id="project-search"'));
     assert.ok(html.includes('id="workflow-detail"'));
     assert.ok(html.includes('aria-controls="workflow-detail"'));
     assert.ok(!html.includes(".frilab.com"));

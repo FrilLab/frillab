@@ -16,6 +16,4 @@ Add a project only when public disclosure is approved. Label reserved service de
 
 Direct dependencies are pinned. The initial lockfile was derived from the FrilStudio lockfile; the Wrangler dependency graph was subsequently aligned with FrilRegistry's checked-in lockfile. CI must verify npm ci; if the resolver still rejects the reconstructed lockfile, regenerate it with npm install under Node 24, inspect the diff, and commit it before merging. Do not bypass npm ci.
 
-The ecosystem workflow and reviewed resource snapshot live in `src/ecosystem.ts`. See [Ecosystem portal](ECOSYSTEM.md) for the source-of-truth boundaries and refresh procedure. The resource filter is local React state; the initial unfiltered view is prerendered.
-
-Interactive workflow, search and category filters use local React state and source-owned shadcn/ui controls. Clipboard copying requires an explicit click. No new dependencies, inline styles, remote fetches or runtime services are required.
+Project groups and bilingual roles are defined in `src/projects.ts`. See [Ecosystem portal](ECOSYSTEM.md) for source-of-truth boundaries. Ecosystem selection uses local React state and source-owned shadcn/ui controls; all destinations and the initial detail are prerendered. Resource catalogs and install guidance belong to the individual services. No new dependencies, inline styles, remote fetches or runtime services are required.
