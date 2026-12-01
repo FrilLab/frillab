@@ -9,8 +9,8 @@ function Arrow() {
 export function ProjectLinks({project,locale}:{project:Project;locale:Locale}) {
   const t=directoryCopy[locale];
   return <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-    <a href={project.site} aria-label={project.name+" — "+t.visit+" ("+t[project.siteStatus]+")"} className="inline-flex min-h-11 items-center gap-1.5 break-all text-sm font-medium underline decoration-border underline-offset-4 hover:decoration-current">{new URL(project.site).hostname}<Arrow/></a>
-    {project.repository&&<a href={project.repository} aria-label={project.name+" — "+t.github} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium underline decoration-border underline-offset-4 hover:decoration-current">{t.github}<Arrow/></a>}
+    {project.site&&<a href={project.site} aria-label={project.name+" — "+t.visit+" ("+t[project.siteStatus]+")"} className="relative z-10 inline-flex min-h-11 items-center gap-1.5 break-all text-sm font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current">{new URL(project.site).hostname}<Arrow/></a>}
+    {project.repository&&<a href={project.repository} aria-label={project.name+" — "+t.github} className="relative z-10 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current">{t.github}<Arrow/></a>}
   </div>;
 }
 
@@ -23,8 +23,8 @@ export function WorkflowExplorer({locale}:{locale:Locale}) {
     <p className="mb-4 text-sm text-muted-foreground">{s.workflowHint}</p>
     <div className="grid gap-8 border-y border-border py-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
       <ul aria-label={s.workflow} className="divide-y divide-border">
-        {ecosystem.map((project,i)=><li key={project.id} data-scroll-reveal className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0">
-          <Button type="button" variant="ghost" aria-pressed={active===project.id} aria-controls="workflow-detail" onClick={()=>setActive(project.id)} className="workflow-step h-auto justify-start gap-3 rounded-sm px-2 py-3 text-left aria-pressed:bg-primary aria-pressed:text-primary-foreground">
+        {ecosystem.map((project,i)=><li key={project.id} data-scroll-reveal data-active={active===project.id} className="workflow-row relative isolate flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-3 transition-colors hover:bg-muted data-[active=true]:bg-primary data-[active=true]:text-primary-foreground data-[active=true]:hover:bg-primary">
+          <Button type="button" variant="ghost" aria-pressed={active===project.id} aria-controls="workflow-detail" onClick={()=>setActive(project.id)} className="workflow-step h-auto justify-start gap-3 rounded-none bg-transparent px-0 py-3 text-left text-inherit hover:bg-transparent after:absolute after:inset-0 after:z-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-[-3px]">
             <span className="font-mono text-xs opacity-70">0{i+1}</span><span className="font-semibold">{project.name}</span>
           </Button>
           <ProjectLinks project={project} locale={locale}/>
@@ -35,7 +35,7 @@ export function WorkflowExplorer({locale}:{locale:Locale}) {
           <p className="mb-3 text-xs font-medium text-muted-foreground">{s.roles[selected.id as keyof typeof s.roles]}</p>
           <h3 className="text-3xl font-semibold tracking-tight">{selected.name}</h3>
           <p className="mt-4 leading-relaxed text-muted-foreground">{selected.description[locale]}</p>
-          <p className="mt-4 text-xs text-muted-foreground">{t[selected.siteStatus]}</p>
+          {selected.siteStatus&&<p className="mt-4 text-xs text-muted-foreground">{t[selected.siteStatus]}</p>}
         </div>
       </div>
     </div>
@@ -50,7 +50,7 @@ export function ProjectGroup({locale,category}:{locale:Locale;category:Category}
     {group.map(project=><li key={project.id} data-scroll-reveal className="project-row grid gap-2 py-5 transition-colors hover:bg-muted/40 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.3fr)] md:items-center">
       <h3 className="text-xl font-semibold tracking-tight">{project.name}</h3>
       <p className="text-sm leading-relaxed text-muted-foreground">{project.description[locale]}</p>
-      <div><p className="text-xs text-muted-foreground">{t[project.siteStatus]}</p><ProjectLinks project={project} locale={locale}/></div>
+      <div>{project.siteStatus&&<p className="text-xs text-muted-foreground">{t[project.siteStatus]}</p>}<ProjectLinks project={project} locale={locale}/></div>
     </li>)}
   </ul>;
 }

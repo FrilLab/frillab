@@ -87,8 +87,9 @@ test("homepage has distinct groups and no resource catalog or install examples",
 test("service destinations and public repository links are separately prerendered", () => {
   for (const path of ["dist/index.html","dist/ko.html"]) {
     const html=read(path);
-    for (const sub of ["assets","add","craft","registry","remotion","studio","lens","sub","vault","dust","ume","day","sisyphus","copc-adapter","copc-tiles","copc-tiles-validate","docs"]) assert.ok(html.includes('href="https://'+sub+'.frillab.com"'),sub);
-    for (const repo of ["frilassets","friladd","frilcraft","frilregistry","frilremotion","frillens","frilsub","frilvault","dustfril","frilume","frilday","sisyphus","copc-adapter","copc-tiles","copc-tiles-validate","Engineering-Standard","frillab"]) assert.ok(html.includes('href="https://github.com/FrilLab/'+repo+'"'),repo);
+    for (const sub of ["assets","add","craft","registry","remotion","studio"]) assert.ok(html.includes('href="https://'+sub+'.frillab.com"'),sub);
+    for (const sub of ["lens","sub","vault","dust","ume","day","sisyphus","copc-adapter","copc-tiles","copc-tiles-validate","docs"]) assert.ok(!html.includes("https://"+sub+".frillab.com"),sub);
+    for (const repo of ["frilassets","friladd","frilcraft","frilregistry","frilremotion","frillens","frilsub","frilvault","dustfril","frilume","frilday","sisyphus","copc-adapter","copc-tiles","copc-tiles-validate","Engineering-Standard"]) assert.ok(html.includes('href="https://github.com/FrilLab/'+repo+'"'),repo);
     for (const repo of ["frilstudio","frilingo","taegeuk-defense","Polity","people-unfold",".github-private"]) assert.ok(!html.includes("https://github.com/FrilLab/"+repo),repo);
     assert.ok(html.includes('id="workflow-detail"'));
     assert.ok(html.includes('aria-controls="workflow-detail"'));
@@ -105,7 +106,7 @@ test("both locales prerender a static hero, version and support footer", () => {
   assert.equal(lock.packages["node_modules/gsap"].version,pkg.dependencies.gsap);
   for (const path of ["dist/index.html","dist/ko.html"]) {
     const html=read(path);
-    for(const value of ['aria-label="Free. Frictionless. Lab."','data-hero-primary','data-hero-secondary','data-scroll-reveal','data-site-version','mailto:support@frillab.com','https://github.com/FrilLab/frillab/releases','data-slot="button"']) assert.ok(html.includes(value),value);
+    for(const value of ['aria-label="Free. Frictionless. Lab."','data-hero-primary','data-hero-secondary','data-scroll-reveal','data-site-version','mailto:support@frillab.com','data-slot="button"']) assert.ok(html.includes(value),value);
     assert.match(html, new RegExp("v"+pkg.version.replaceAll(".","\\.")));
     assert.ok(!html.includes('style="opacity:0'));
   }
@@ -114,4 +115,16 @@ test("both locales prerender a static hero, version and support footer", () => {
   const button=read("src/components/ui/button.tsx");
   assert.ok(button.includes("export function Button"));
   assert.ok(button.includes("export const buttonVariants"));
+});
+
+test("ecosystem selection spans the row and footer is minimal", () => {
+  for (const path of ["dist/index.html","dist/ko.html"]) {
+    const html=read(path);
+    assert.match(html, /<li[^>]*data-active="true"[^>]*>/);
+    assert.match(html, /<button[^>]*aria-pressed="true"[^>]*aria-controls="workflow-detail"/);
+    const footer=html.slice(html.indexOf("<footer"),html.indexOf("</footer>"));
+    for(const value of ["FrilLab","mailto:support@frillab.com","Version v"+JSON.parse(read("package.json")).version,'href="https://github.com/FrilLab"']) assert.ok(footer.includes(value),value);
+    for(const value of ["Build. Experiment. Evolve.","Release history","릴리스 기록","Website source","웹사이트 소스","/frillab/releases"]) assert.ok(!footer.includes(value),value);
+    assert.equal((footer.match(/<a\s/g)||[]).length,2);
+  }
 });

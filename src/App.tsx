@@ -65,18 +65,11 @@ export function App({ locale }: { locale: Locale }) {
       </section>
     </main>
     <footer className="border-t border-border">
-      <div className="shell grid gap-6 py-8 text-sm text-muted-foreground sm:grid-cols-[1fr_auto]">
-        <div className="space-y-2">
-          <p className="font-medium text-foreground">FrilLab</p>
-          <p>Build. Experiment. Evolve.</p>
-          <a href="mailto:support@frillab.com" className="inline-flex min-h-11 items-center underline decoration-border underline-offset-4 hover:decoration-current">support@frillab.com</a>
-        </div>
-        <div className="flex flex-col items-start gap-2 sm:items-end">
-          <span data-site-version className="font-mono text-xs">{(locale==="ko"?"버전":"Version")+" v"+packageInfo.version}</span>
-          <a className="hover:text-foreground" href={links.github+"/frillab/releases"}>{locale==="ko"?"릴리스 기록":"Release history"}</a>
-          <a className="hover:text-foreground" href={links.github}>GitHub / FrilLab</a>
-          <a className="hover:text-foreground" href={links.github+"/frillab"}>{locale==="ko"?"웹사이트 소스":"Website source"}</a>
-        </div>
+      <div className="shell flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-6 text-sm text-muted-foreground">
+        <span className="font-medium text-foreground">FrilLab</span>
+        <a href="mailto:support@frillab.com" className="hover:text-foreground">support@frillab.com</a>
+        <span data-site-version className="font-mono text-xs">{"Version v"+packageInfo.version}</span>
+        <a href={links.github} className="hover:text-foreground">GitHub / FrilLab</a>
       </div>
     </footer>
   </>;

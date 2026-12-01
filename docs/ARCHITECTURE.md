@@ -12,7 +12,7 @@ Browser → Cloudflare edge → static assets in dist/
 - Unknown URLs return 404, not an SPA fallback.
 - No runtime Worker script, authentication, API, database, R2 or analytics.
 
-Add a project only when public disclosure is approved. Label reserved service destinations as planned until verified; public repository links must be verified. Keep private implementation and credentials out of the static bundle. For interactive features, prefer native HTML or small React components; add new dependencies only when justified.
+Add a project only when public disclosure is approved. Reserve service destinations only for Ecosystem and retain the existing Studio address. Label planned ecosystem destinations until verified; public repository links must be verified. Keep private implementation and credentials out of the static bundle. For interactive features, prefer native HTML or small React components; add new dependencies only when justified.
 
 Direct dependencies are pinned. The initial lockfile was derived from the FrilStudio lockfile; the Wrangler dependency graph was subsequently aligned with FrilRegistry's checked-in lockfile. CI must verify npm ci; if the resolver still rejects the reconstructed lockfile, regenerate it with npm install under Node 24, inspect the diff, and commit it before merging. Do not bypass npm ci.
 
