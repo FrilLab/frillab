@@ -70,7 +70,6 @@ export function App({ locale }: { locale: Locale }) {
         <span className="font-medium text-foreground">FrilLab</span>
         <a href="mailto:support@frillab.com" className="hover:text-foreground">support@frillab.com</a>
         <span data-site-version className="font-mono text-xs">{"Version v"+packageInfo.version}</span>
-        <a href={links.github} className="hover:text-foreground">GitHub / FrilLab</a>
       </div>
     </footer>
   </>;
