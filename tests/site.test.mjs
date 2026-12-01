@@ -2,6 +2,48 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const read = (path) => readFileSync(path, 'utf8');
+
+// Extract actual href attributes from the controlled React-generated HTML.
+const linkUrls = (html) =>
+  Array.from(
+    html.matchAll(/<(?:a|link)\b(?:[^"'<>]|"[^"]*"|'[^']*')*?\shref="([^"]*)"/gi),
+    ([, href]) => new URL(href, 'https://frillab.com/'),
+  );
+
+const hasUrl = (urls, expected) => {
+  const target = new URL(expected);
+  return urls.some((url) => url.href === target.href);
+};
+
+const isDomain = (hostname, domain) =>
+  hostname === domain || hostname.endsWith('.' + domain);
+
+const isOrgRepo = (url, repo) => {
+  const path = '/frillab/' + repo.toLowerCase();
+  const pathname = url.pathname.toLowerCase();
+  return url.hostname === 'github.com' &&
+    (pathname === path || pathname.startsWith(path + '/'));
+};
+
+test('URL checks distinguish actual destinations from lookalike text', () => {
+  const expected = 'https://studio.frillab.com/';
+  const html = [
+    '<a href="https://studio.frillab.com.example.invalid/">Wrong host</a>',
+    '<a href="https://example.invalid/?next=https://studio.frillab.com/">Wrong query</a>',
+    '<a href="https://studio.frillab.com@example.invalid/">Wrong authority</a>',
+    '<a data-href="https://studio.frillab.com/">Not a link</a>',
+    '<a title="href=&quot;https://studio.frillab.com/&quot;">Not a link</a>',
+  ].join('');
+  assert.equal(hasUrl(linkUrls(html), expected), false);
+  assert.equal(hasUrl(linkUrls('<a href="https://studio.frillab.com">Studio</a>'), expected), true);
+  assert.equal(hasUrl(linkUrls('<a href="https://studio.frillab.com/other">Other</a>'), expected), false);
+  assert.equal(isDomain('frilab.com', 'frilab.com'), true);
+  assert.equal(isDomain('studio.frilab.com', 'frilab.com'), true);
+  assert.equal(isDomain('studio.frillab.com', 'frilab.com'), false);
+  assert.equal(isDomain('frilab.com.example.invalid', 'frilab.com'), false);
+  assert.equal(isOrgRepo(new URL('https://github.com/FrilLab/FrilStudio/issues'), 'frilstudio'), true);
+  assert.equal(isOrgRepo(new URL('https://github.com/FrilLab/frilstudio-example'), 'frilstudio'), false);
+});
 test('English and Korean pages contain prerendered content and canonical metadata', () => {
   for (const [path, lang, canonical] of [
     ['dist/index.html', 'en', 'https://frillab.com/'],
@@ -20,8 +62,9 @@ test('English and Korean pages contain prerendered content and canonical metadat
       'open-source',
     ])
       assert.ok(html.includes('id="' + id + '"'));
-    assert.ok(html.includes('https://studio.frillab.com'));
-    assert.ok(html.includes('https://github.com/FrilLab/frilassets'));
+    const urls = linkUrls(html);
+    assert.ok(hasUrl(urls, 'https://studio.frillab.com/'));
+    assert.ok(hasUrl(urls, 'https://github.com/FrilLab/frilassets'));
   }
 });
 test('redirect destinations are fixed HTTPS URLs on approved hosts', () => {
@@ -39,7 +82,11 @@ test('redirect destinations are fixed HTTPS URLs on approved hosts', () => {
 });
 test('security headers, sitemap and real 404 are included', () => {
   assert.ok(read('dist/_headers').includes("frame-ancestors 'none'"));
-  assert.ok(read('dist/sitemap.xml').includes('https://frillab.com/ko'));
+  const sitemapUrls = Array.from(
+    read('dist/sitemap.xml').matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/g),
+    ([, loc]) => new URL(loc),
+  );
+  assert.ok(hasUrl(sitemapUrls, 'https://frillab.com/ko'));
   assert.ok(read('dist/404.html').includes('noindex'));
   const config = JSON.parse(read('wrangler.jsonc'));
   assert.equal(config.main, undefined);
@@ -119,6 +166,7 @@ test('homepage has distinct groups and no resource catalog or install examples',
 test('service destinations and public repository links are separately prerendered', () => {
   for (const path of ['dist/index.html', 'dist/ko.html']) {
     const html = read(path);
+    const urls = linkUrls(html);
     for (const sub of [
       'assets',
       'add',
@@ -127,7 +175,7 @@ test('service destinations and public repository links are separately prerendere
       'remotion',
       'studio',
     ])
-      assert.ok(html.includes('href="https://' + sub + '.frillab.com"'), sub);
+      assert.ok(hasUrl(urls, 'https://' + sub + '.frillab.com/'), sub);
     for (const sub of [
       'lens',
       'sub',
@@ -141,7 +189,7 @@ test('service destinations and public repository links are separately prerendere
       'copc-tiles-validate',
       'docs',
     ])
-      assert.ok(!html.includes('https://' + sub + '.frillab.com'), sub);
+      assert.ok(!urls.some((url) => url.hostname === sub + '.frillab.com'), sub);
     for (const repo of [
       'frilassets',
       'friladd',
@@ -161,7 +209,7 @@ test('service destinations and public repository links are separately prerendere
       'Engineering-Standard',
     ])
       assert.ok(
-        html.includes('href="https://github.com/FrilLab/' + repo + '"'),
+        hasUrl(urls, 'https://github.com/FrilLab/' + repo),
         repo,
       );
     for (const repo of [
@@ -172,10 +220,10 @@ test('service destinations and public repository links are separately prerendere
       'people-unfold',
       '.github-private',
     ])
-      assert.ok(!html.includes('https://github.com/FrilLab/' + repo), repo);
+      assert.ok(!urls.some((url) => isOrgRepo(url, repo)), repo);
     assert.ok(html.includes('id="workflow-detail"'));
     assert.ok(html.includes('aria-controls="workflow-detail"'));
-    assert.ok(!html.includes('.frilab.com'));
+    assert.ok(!urls.some((url) => isDomain(url.hostname, 'frilab.com')));
   }
   assert.ok(read('dist/index.html').includes('Website planned'));
   assert.ok(read('dist/ko.html').includes('웹사이트 준비 중'));
