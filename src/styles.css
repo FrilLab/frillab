@@ -44,3 +44,16 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
 }
+
+@keyframes workflow-enter {
+  from { opacity: .5; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+  .workflow-enter { animation: workflow-enter 220ms ease-out both; }
+  .workflow-step { transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workflow-enter { animation: none; }
+}
