@@ -122,7 +122,8 @@
 .workflow-row:focus-within .project-name, .workflow-row:focus-within .workflow-number,
 .project-row:hover .project-name, .project-row:focus-within .project-name { color: var(--brand-link); }
 .workflow-row[data-active="true"] .workflow-number { opacity: 1; }
-.project-link { color: inherit; }
+.project-link { color: inherit; transition: color .22s ease; }
+.project-link:hover, .project-link:focus-visible { color: var(--brand-arrow); }
 .project-link svg { transition: color .22s ease, transform .22s ease; }
 .workflow-row[data-active="true"] .project-link svg,
 .workflow-row:hover .project-link svg, .workflow-row:focus-within .project-link svg,

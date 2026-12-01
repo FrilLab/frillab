@@ -11,7 +11,7 @@ function Arrow() {
   return <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4"><path d="M4 12 12 4M4 4h8v8" /></svg>;
 }
 function TextLink({href,children}: {href:string;children:React.ReactNode}) {
-  return <a href={href} className="inline-flex items-center gap-2 font-medium underline decoration-border underline-offset-4 hover:decoration-current">{children}<Arrow /></a>;
+  return <a href={href} className="project-link inline-flex items-center gap-2 font-medium underline decoration-border underline-offset-4 hover:decoration-current">{children}<Arrow /></a>;
 }
 
 export function App({ locale }: { locale: Locale }) {
@@ -30,7 +30,7 @@ export function App({ locale }: { locale: Locale }) {
         </nav>
         <div className="flex items-center gap-4 text-sm">
           <a href={locale === "ko" ? "/" : "/ko"} hrefLang={locale === "ko" ? "en" : "ko"} lang={locale === "ko" ? "en" : "ko"}>{t.lang}</a>
-          <a href={links.github} className="flex items-center gap-1">{t.github}<Arrow /></a>
+          <a href={links.github} className="project-link flex items-center gap-1">{t.github}<Arrow /></a>
         </div>
       </div>
     </header>
@@ -67,8 +67,8 @@ export function App({ locale }: { locale: Locale }) {
     </main>
     <footer className="border-t border-border">
       <div className="shell flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-6 text-sm text-muted-foreground">
-        <span className="font-medium text-foreground">FrilLab</span>
-        <a href="mailto:support@frillab.com" className="hover:text-foreground">support@frillab.com</a>
+        <span className="brand-wordmark font-bold tracking-tight" aria-label="FrilLab"><span className="brand-fril">Fril</span><span className="brand-lab">Lab</span></span>
+        <a href="mailto:support@frillab.com" className="project-link">support@frillab.com</a>
         <span data-site-version className="font-mono text-xs">{"Version v"+packageInfo.version}</span>
       </div>
     </footer>
