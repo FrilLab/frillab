@@ -1,0 +1,60 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const read = path => readFileSync(path,"utf8");
+test("English and Korean pages contain prerendered content and canonical metadata", () => {
+  for (const [path,lang,canonical] of [["dist/index.html","en","https://frillab.com/"],["dist/ko.html","ko","https://frillab.com/ko"]]) {
+    const html = read(path);
+    assert.ok(html.includes('<html lang="'+lang+'">'));
+    assert.ok(html.includes('<h1'));
+    assert.ok(html.includes('rel="canonical" href="'+canonical+'"'));
+    for (const id of ["products","ecosystem","open-source","engineering"]) assert.ok(html.includes('id="'+id+'"'));
+    assert.ok(html.includes("https://studio.frillab.com"));
+    assert.ok(html.includes("https://github.com/FrilLab/frilassets"));
+  }
+});
+test("redirect destinations are fixed HTTPS URLs on approved hosts", () => {
+  const paths = new Set();
+  for (const line of read("dist/_redirects").trim().split("\n")) {
+    const [path,destination,status] = line.split(/\s+/);
+    assert.match(path,/^\/[a-z-]+$/);
+    assert.ok(!paths.has(path));
+    paths.add(path);
+    const url = new URL(destination);
+    assert.equal(url.protocol,"https:");
+    assert.ok(["github.com","studio.frillab.com"].includes(url.hostname));
+    assert.equal(status,"302");
+  }
+});
+test("security headers, sitemap and real 404 are included", () => {
+  assert.ok(read("dist/_headers").includes("frame-ancestors 'none'"));
+  assert.ok(read("dist/sitemap.xml").includes("https://frillab.com/ko"));
+  assert.ok(read("dist/404.html").includes("noindex"));
+  const config=JSON.parse(read("wrangler.jsonc"));
+  assert.equal(config.main,undefined);
+  assert.equal(config.assets.not_found_handling,"404-page");
+});
+
+test("static delivery preserves defense-in-depth headers and no runtime Worker", () => {
+  const headers = read("dist/_headers");
+  for (const expected of [
+    "Strict-Transport-Security: max-age=31536000",
+    "X-Content-Type-Options: nosniff",
+    "X-Frame-Options: DENY",
+    "Referrer-Policy: strict-origin-when-cross-origin",
+    "script-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'none'",
+    "worker-src 'none'",
+    "frame-ancestors 'none'",
+  ]) assert.ok(headers.includes(expected), expected);
+  assert.ok(!headers.includes("'unsafe-inline'"));
+  assert.ok(!headers.includes("'unsafe-eval'"));
+  const config = JSON.parse(read("wrangler.jsonc"));
+  assert.equal(config.workers_dev, false);
+  assert.equal(config.preview_urls, false);
+  assert.deepEqual(config.routes, [{pattern:"frillab.com",custom_domain:true}]);
+  assert.equal(config.main, undefined);
+  assert.equal(config.assets.directory, "./dist");
+});
