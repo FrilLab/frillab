@@ -71,3 +71,18 @@ test("ecosystem resources are prerendered with review evidence and honest empty 
   assert.ok(read("dist/index.html").includes("No released assets"));
   assert.ok(read("dist/ko.html").includes("소스 레지스트리 전용"));
 });
+
+test("service destinations and public repository links are separately prerendered", () => {
+  for (const path of ["dist/index.html","dist/ko.html"]) {
+    const html=read(path);
+    for (const sub of ["assets","add","craft","registry","remotion","studio","lens","sub","vault","dust","ume","day","sisyphus","copc-adapter","copc-tiles","copc-tiles-validate","docs"]) assert.ok(html.includes('href="https://'+sub+'.frillab.com"'),sub);
+    for (const repo of ["frilassets","friladd","frilcraft","frilregistry","frilremotion","frillens","frilsub","frilvault","dustfril","frilume","frilday","sisyphus","copc-adapter","copc-tiles","copc-tiles-validate","Engineering-Standard","frillab"]) assert.ok(html.includes('href="https://github.com/FrilLab/'+repo+'"'),repo);
+    for (const repo of ["frilstudio","frilingo","taegeuk-defense","Polity","people-unfold",".github-private"]) assert.ok(!html.includes("https://github.com/FrilLab/"+repo),repo);
+    assert.ok(html.includes('id="project-search"'));
+    assert.ok(html.includes('id="workflow-detail"'));
+    assert.ok(html.includes('aria-controls="workflow-detail"'));
+    assert.ok(!html.includes(".frilab.com"));
+  }
+  assert.ok(read("dist/index.html").includes("Website planned"));
+  assert.ok(read("dist/ko.html").includes("웹사이트 준비 중"));
+});

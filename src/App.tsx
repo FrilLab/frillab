@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Button } from "./components/ui/button";
-import { copy, links, openSource, type Locale } from "./content";
-import { consumers, portalCopy, snapshot, sources, stages } from "./ecosystem";
+import { copy, links, type Locale } from "./content";
+import { WorkflowExplorer, ProjectDirectory, InstallCommands, ProjectLinks } from "./components/project-explorer";
+import { directoryCopy, getProject } from "./projects";
+import { portalCopy, snapshot, sources } from "./ecosystem";
 
 function Arrow() {
   return <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4"><path d="M4 12 12 4M4 4h8v8" /></svg>;
@@ -13,7 +15,7 @@ function TextLink({href,children}: {href:string;children:React.ReactNode}) {
 export function App({ locale }: { locale: Locale }) {
   const t = copy[locale];
   const p = portalCopy[locale];
-  const nav = [["ecosystem",t.ecosystem],["resources",p.resources],["products",t.products],["open-source",p.tools],["engineering",t.engineering]];
+  const nav = [["ecosystem",t.ecosystem],["resources",p.resources],["products",t.products],["open-source",directoryCopy[locale].title],["engineering",t.engineering]];
   return <>
     <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-20 focus:bg-background focus:p-4">{t.skip}</a>
     <header className="border-b border-border">
@@ -37,51 +39,26 @@ export function App({ locale }: { locale: Locale }) {
       </section>
       <section id="ecosystem" className="section">
         <SectionHeading index="01" title={t.ecosystem} intro={p.pathIntro}/>
-        <h3 className="sr-only">{p.path}</h3>
-        <ol className="grid border-y border-border md:grid-cols-3 md:divide-x md:divide-border">
-          {stages.map((stage,i)=><li key={stage.name} className="flex flex-col gap-3 border-b border-border py-6 last:border-b-0 md:border-b-0 md:px-6 md:first:pl-0 md:last:pr-0">
-            <span className="font-mono text-xs text-muted-foreground">0{i+1} / {stage.role[locale]}</span>
-            <h4 className="text-2xl font-semibold tracking-tight"><TextLink href={stage.href}>{stage.name}</TextLink></h4>
-            <p className="leading-relaxed text-muted-foreground">{stage.description[locale]}</p>
-          </li>)}
-        </ol>
-        <aside className="grid gap-4 border-b border-border py-7 sm:grid-cols-[1fr_2fr]">
-          <div><p className="mb-2 text-xs text-muted-foreground">{p.discovery}</p><h3 className="text-2xl font-semibold tracking-tight">FrilRegistry</h3></div>
-          <div><p className="max-w-2xl leading-relaxed text-muted-foreground">{p.registry}</p><div className="mt-3 flex flex-wrap gap-x-5 gap-y-3 text-sm"><TextLink href={sources.directoryEndpoint}>{p.providerDirectory}</TextLink><TextLink href={sources.providerGuide}>{p.authorGuide}</TextLink></div></div>
-        </aside>
-        <div className="mt-9">
-          <h3 className="text-2xl font-semibold tracking-tight">{p.output}</h3>
-          <p className="mt-2 max-w-2xl text-muted-foreground">{p.outputIntro}</p>
-          <ul className="mt-5 grid gap-6 border-b border-border pb-6 md:grid-cols-3">
-            {consumers.map(c=><li key={c.name}><h4 className="font-semibold">{ "href" in c && c.href ? <TextLink href={c.href}>{c.name}</TextLink> : locale === "ko" ? "나의 프로젝트" : c.name }</h4><p className="mt-2 text-sm leading-relaxed text-muted-foreground">{c.description[locale]}</p></li>)}
-          </ul>
-        </div>
+        <WorkflowExplorer locale={locale}/>
       </section>
       <section id="resources" className="section">
         <SectionHeading index="02" title={p.resources} intro={p.resourcesIntro}/>
         <ResourceExplorer locale={locale}/>
         <div className="mt-12 grid gap-6 border-t border-border pt-8 md:grid-cols-2">
           <div><h3 className="text-2xl font-semibold tracking-tight">{p.install}</h3><p className="mt-3 max-w-md leading-relaxed text-muted-foreground">{p.installIntro}</p><div className="mt-4 flex flex-wrap gap-x-5 gap-y-3 text-sm"><TextLink href={sources.addRelease}>{p.release}</TextLink><TextLink href={sources.addGuide}>{p.guide}</TextLink></div></div>
-          <div><pre className="overflow-x-auto border border-border bg-muted p-4 text-sm leading-7"><code>{"friladd info frilcraft/envelope-reveal\nfriladd add frilcraft/envelope-reveal --dry-run\nfriladd add frilcraft/envelope-reveal"}</code></pre><p className="mt-3 text-sm leading-relaxed text-muted-foreground">{p.installNote}</p></div>
+          <InstallCommands locale={locale}/>
         </div>
       </section>
       <section id="products" className="section">
         <SectionHeading index="03" title={t.products} intro={t.productIntro}/>
         <div className="flex flex-wrap items-end justify-between gap-6 border-y border-border py-8">
           <div><h3 className="text-3xl font-semibold tracking-tight">FrilStudio</h3><p className="mt-2 text-muted-foreground">{t.studio}</p></div>
-          <Button asChild variant="outline"><a href={links.studio}>{p.studioVisit}<Arrow /></a></Button>
+          <ProjectLinks project={getProject("frilstudio")} locale={locale}/>
         </div>
       </section>
       <section id="open-source" className="section">
-        <SectionHeading index="04" title={p.tools} intro={p.toolsIntro}/>
-        <ul className="divide-y divide-border border-y border-border">
-          {[
-            {name:"FrilLens",href:links.github+"/frillens",description:{en:"Frontend rendering resource inspector — early scaffold, capture capabilities planned.",ko:"프론트엔드 렌더링 리소스 검사 도구 — 초기 개발 단계, 캡처 기능은 계획 중."}},
-            ...openSource.map(project=>project.name==="FrilSub"?{...project,description:{en:"Detect, extract and edit web video subtitles locally.",ko:"웹 영상 자막을 로컬에서 탐색·추출·편집합니다."}}:project),
-          ].map(project=><li key={project.name}><a href={project.href} className="group grid gap-2 py-6 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto] sm:items-center">
-            <span className="text-xl font-semibold tracking-tight">{project.name}</span><span className="text-muted-foreground">{project.description[locale]}</span><span className="hidden text-muted-foreground group-hover:text-foreground sm:block"><Arrow /></span>
-          </a></li>)}
-        </ul>
+        <SectionHeading index="04" title={directoryCopy[locale].title} intro={directoryCopy[locale].intro}/>
+        <ProjectDirectory locale={locale}/>
       </section>
       <section id="engineering" className="section">
         <SectionHeading index="05" title={t.engineering} intro={t.engineeringIntro}/>
@@ -92,7 +69,7 @@ export function App({ locale }: { locale: Locale }) {
       </section>
     </main>
     <footer className="border-t border-border">
-      <div className="shell flex flex-wrap justify-between gap-4 py-8 text-sm text-muted-foreground"><span>FrilLab — Build. Experiment. Evolve.</span><a href={links.github}>GitHub / FrilLab</a></div>
+      <div className="shell flex flex-wrap justify-between gap-4 py-8 text-sm text-muted-foreground"><span>FrilLab — Build. Experiment. Evolve.</span><div className="flex flex-wrap gap-4"><a href={links.github}>GitHub / FrilLab</a><a href={links.github+"/frillab"}>{locale==="ko"?"웹사이트 소스":"Website source"}</a></div></div>
     </footer>
   </>;
 }
@@ -104,7 +81,7 @@ function ResourceExplorer({locale}:{locale:Locale}) {
   const visible=snapshot.resources.filter(r=>filter==="all"||r.kind===filter);
   return <div>
     <div role="group" aria-label={p.filterLabel} className="flex flex-wrap gap-2 border-b border-border pb-4">
-      {options.map(([id,label])=><button key={id} type="button" aria-pressed={filter===id} onClick={()=>setFilter(id)} className="min-h-11 rounded border border-border px-4 py-2 text-sm font-medium hover:bg-muted aria-pressed:bg-primary aria-pressed:text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2">{label}</button>)}
+      {options.map(([id,label])=><Button key={id} type="button" variant={filter===id?"default":"outline"} aria-pressed={filter===id} onClick={()=>setFilter(id)}>{label}</Button>)}
     </div>
     <div aria-live="polite">
       <ul className="divide-y divide-border">

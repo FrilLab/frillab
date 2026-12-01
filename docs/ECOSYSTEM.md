@@ -20,3 +20,9 @@ As of 2026-12-01:
 4. Run npm run check and inspect both locales and filters. Do not merge a broken snapshot.
 
 Future automation should consume explicit public contracts at build time, validate bounded schemas and HTTPS origins, verify pinned manifest digests, and fail closed on invalid data. Do not scrape arbitrary repositories, execute provider code, add credentials, or fetch arbitrary URLs from the browser. An expanded asset catalog and registry explorer should remain owned by their respective projects; link them from this portal rather than duplicate their authority.
+
+## Service destination contract
+
+`src/projects.ts` is the reviewed service and public repository allowlist. The canonical suffix is `frillab.com` (two l characters). Core destinations are assets, add, craft, registry, remotion, studio, lens, and sub. Other public projects have reserved, proposed service destinations in the same file. The domain links are navigation targets only; this change does not provision DNS, deploy services or verify reachability. Planned links can fail until provisioned. Keep a visible status and a separate public GitHub link. Studio's existing product address is retained without linking its private repository. The registry JSON endpoint remains separate from the planned registry UI. Existing short-path redirects retain their current GitHub destinations until each service is verified; do not silently change a working redirect to a planned host.
+
+Update the allowlist when a repository changes visibility. Set a site's status to configured only after verifying the target and deployment; an endpoint is not proof of a complete website. Do not auto-list all repositories from an authenticated API.
