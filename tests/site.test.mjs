@@ -58,3 +58,16 @@ test("static delivery preserves defense-in-depth headers and no runtime Worker",
   assert.equal(config.main, undefined);
   assert.equal(config.assets.directory, "./dist");
 });
+
+test("ecosystem resources are prerendered with review evidence and honest empty states", () => {
+  for (const path of ["dist/index.html","dist/ko.html"]) {
+    const html=read(path);
+    assert.ok(html.includes('id="resources"'));
+    for (const value of ["FrilAssets","FrilAdd","FrilCraft","FrilRegistry","FrilRemotion","FrilLens","FrilSub","Envelope Reveal","Wedding Journey","2026-12-01","a5e57a4cda0a12c4dcce906ea98d20a94f1346a5","daa28348c53e1db8c612ab655d282e0d54c93352","https://registry.frillab.com/registries.json","--dry-run"]) assert.ok(html.includes(value),value);
+    assert.ok(html.includes('aria-pressed="true"'));
+    assert.ok(!html.includes("https://github.com/FrilLab/frilstudio"));
+  }
+  assert.ok(read("dist/index.html").includes("Source registry only"));
+  assert.ok(read("dist/index.html").includes("No released assets"));
+  assert.ok(read("dist/ko.html").includes("소스 레지스트리 전용"));
+});

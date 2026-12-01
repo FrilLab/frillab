@@ -15,3 +15,5 @@ Browser → Cloudflare edge → static assets in dist/
 Add a project only when public disclosure is approved and its destination verified. Keep private implementation and credentials out of the static bundle. For interactive features, prefer native HTML or small React components; add new dependencies only when justified.
 
 Direct dependencies are pinned. The initial lockfile was derived from the FrilStudio lockfile; the Wrangler dependency graph was subsequently aligned with FrilRegistry's checked-in lockfile. CI must verify npm ci; if the resolver still rejects the reconstructed lockfile, regenerate it with npm install under Node 24, inspect the diff, and commit it before merging. Do not bypass npm ci.
+
+The ecosystem workflow and reviewed resource snapshot live in `src/ecosystem.ts`. See [Ecosystem portal](ECOSYSTEM.md) for the source-of-truth boundaries and refresh procedure. The resource filter is local React state; the initial unfiltered view is prerendered.
