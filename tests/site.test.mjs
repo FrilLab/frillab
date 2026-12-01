@@ -192,7 +192,11 @@ test('both locales prerender a static hero, version and support footer', () => {
   for (const path of ['dist/index.html', 'dist/ko.html']) {
     const html = read(path);
     for (const value of [
-      'aria-label="Free. Frictionless. Lab."',
+      'aria-label="FrilLab"',
+      'aria-label="Free. Frictionless. Lab. Build. Experiment. Evolve."',
+      'data-brand-title',
+      'data-brand-word',
+      'data-brand-toggle',
       'data-hero-primary',
       'data-hero-secondary',
       'data-scroll-reveal',
@@ -251,11 +255,11 @@ test('ecosystem selection spans the row and footer is minimal', () => {
 
 test('brand stage and compact visual marks are prerendered', () => {
   const css = read('src/styles.css');
-  assert.ok(css.includes('--brand-fril: #1186CE'));
-  assert.ok(css.includes('--brand-lab: #FFCD49'));
+  assert.match(css, /--brand-fril:\s*#1186ce\s*;/i);
+  assert.match(css, /--brand-lab:\s*#ffcd49\s*;/i);
   for (const path of ['dist/index.html', 'dist/ko.html']) {
     const html = read(path);
-    assert.ok(html.includes('class="hero-stage"'));
+    assert.match(html, /class="hero-stage\s*"/);
     assert.ok(html.includes('class="brand-fril">Fril</span>'));
     assert.ok(html.includes('class="brand-lab">Lab</span>'));
     assert.equal((html.match(/class="section-mark"/g) || []).length, 5);
@@ -271,9 +275,9 @@ test('brand accents stay on text and arrows rather than row fills', () => {
   );
   assert.match(
     css,
-    /\.workflow-row\[data-active="true"\]\s*\{\s*background: var\(--muted\)/,
+    /\.workflow-row\[data-active=["']true["']\]\s*\{\s*background: var\(--muted\)/,
   );
-  assert.match(css, /\.workflow-row\[data-active="true"\] \.workflow-number/);
+  assert.match(css, /\.workflow-row\[data-active=["']true["']\] \.workflow-number/);
   assert.match(
     css,
     /\.project-link:focus-visible svg\s*\{\s*color: var\(--brand-arrow\)/,
@@ -282,4 +286,28 @@ test('brand accents stay on text and arrows rather than row fills', () => {
     css,
     /\.project-link:hover, \.project-link:focus-visible\s*\{\s*color: var\(--brand-arrow\)/,
   );
+});
+
+
+test('hero prerenders a stable brand title and every suffix in order', () => {
+  for (const path of ['dist/index.html', 'dist/ko.html']) {
+    const html = read(path);
+    const hero = html.slice(html.indexOf('<section id="hero"'), html.indexOf('</section>', html.indexOf('<section id="hero"')));
+    assert.match(hero, /<h1[^>]*aria-label="FrilLab"[^>]*>/);
+    const words = Array.from(hero.matchAll(/<span[^>]*data-brand-word[^>]*>([^<]+)<\/span>/g), (match) => match[1]);
+    assert.deepEqual(words, ['Lab', 'Assets', 'Add', 'Craft', 'Registry', 'Remotion', 'Studio']);
+    assert.match(hero, /<button[^>]*hidden[^>]*data-brand-toggle/);
+    assert.ok(hero.indexOf('href="#ecosystem"') < hero.indexOf('class="hero-slogan"'));
+  }
+});
+
+test('404 is a self-contained static recovery page with local media and motion controls', () => {
+  const html = read('dist/404.html');
+  const css = read('dist/404.css');
+  const gif = readFileSync('dist/brand/frillab-intro.gif');
+  assert.match(gif.subarray(0, 6).toString('ascii'), /^GIF8[79]a$/);
+  for (const value of ['content="noindex"', 'href="/404.css"', 'src="/brand/frillab-intro.gif"', 'href="/"', 'mailto:support@frillab.com', 'Lost in the', 'prefers-reduced-motion', 'Hide animation']) assert.ok(html.includes(value), value);
+  assert.doesNotMatch(html, /<script\b|<style\b|\sstyle=/i);
+  assert.match(css, /\.visual-wrap:has\(input:checked\) \.mascot/);
+  assert.match(css, /prefers-reduced-motion: reduce/);
 });

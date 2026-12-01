@@ -116,50 +116,45 @@ export function useSiteMotion(root: RefObject<HTMLElement | null>) {
               const position =
                 index * (holdDuration + transitionDuration) + holdDuration;
 
+              const exitDuration = transitionDuration * 0.4;
+              const revealDuration = transitionDuration * 0.6;
+              const revealPosition = position + exitDuration;
+
               brandTimeline
-                // Animate the logo width.
+                .fromTo(
+                  current,
+                  { yPercent: 0, autoAlpha: 1 },
+                  {
+                    yPercent: -110,
+                    autoAlpha: 0,
+                    duration: exitDuration,
+                    ease: 'power2.in',
+                    immediateRender: false,
+                  },
+                  position,
+                )
                 .to(
                   suffix,
                   {
                     width: widths[nextIndex],
-                    duration: transitionDuration,
-                    ease: 'power3.inOut',
+                    duration: revealDuration,
+                    ease: 'power3.out',
                   },
-                  position,
+                  revealPosition,
                 )
-
-                // Move the current word upward.
-                .to(
-                  current,
-                  {
-                    yPercent: -110,
-                    autoAlpha: 0,
-                    duration: transitionDuration,
-                    ease: 'power3.inOut',
-                  },
-                  position,
-                )
-
-                // Reveal the next word from below.
                 .fromTo(
                   next,
-                  {
-                    yPercent: 110,
-                    autoAlpha: 0,
-                  },
+                  { yPercent: 110, autoAlpha: 0 },
                   {
                     yPercent: 0,
                     autoAlpha: 1,
-                    duration: transitionDuration,
-                    ease: 'power3.inOut',
+                    duration: revealDuration,
+                    ease: 'power3.out',
                     immediateRender: false,
                   },
-                  position,
+                  revealPosition,
                 );
             });
-
-            // Keep the existing playback controls,
-            // visibility handling and cleanup below.
 
             let manuallyPaused = false;
             let inView = false;
@@ -187,6 +182,15 @@ export function useSiteMotion(root: RefObject<HTMLElement | null>) {
 
               toggle?.setAttribute('aria-pressed', String(manuallyPaused));
 
+              if (manuallyPaused) {
+                // Snap to the next complete word, not a partially clipped transition.
+                const cycle = holdDuration + transitionDuration;
+                const time = brandTimeline.time();
+                const phase = time % cycle;
+                if (phase > holdDuration) {
+                  brandTimeline.time(Math.min(Math.ceil(time / cycle) * cycle, brandTimeline.duration()));
+                }
+              }
               syncPlayback();
             }
 

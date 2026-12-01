@@ -3,6 +3,8 @@
 
   --brand-fril: #1186ce;
   --brand-lab: #ffcd49;
+  --brand-fril-display: #1677b8;
+  --brand-lab-display: #eab308;
 
   --background: #fafafa;
   --foreground: #171717;
@@ -20,6 +22,8 @@
     --border: #414141;
     --error-number: #252525;
     --accent: var(--brand-lab);
+    --brand-fril-display: var(--brand-fril);
+    --brand-lab-display: var(--brand-lab);
   }
 }
 
@@ -56,7 +60,8 @@ a:focus-visible {
   outline-offset: 6px;
 }
 
-a:hover {
+a:hover,
+a:focus-visible {
   color: var(--accent);
 }
 
@@ -81,11 +86,11 @@ a:hover {
 }
 
 .brand-fril {
-  color: var(--brand-fril);
+  color: var(--brand-fril-display);
 }
 
 .brand-lab {
-  color: var(--brand-lab);
+  color: var(--brand-lab-display);
 }
 
 .error-label {
@@ -237,10 +242,6 @@ h1:hover span {
   transform: translateX(-6px);
 }
 
-.language-link {
-  font-size: 0.8rem;
-  color: var(--muted);
-}
 
 /* Footer */
 
@@ -312,7 +313,33 @@ h1:hover span {
     transform: none !important;
   }
 
-  .mascot {
+  .mascot,
+  .animation-toggle {
+    display: none;
+  }
+}
+
+/* A GIF has no native pause API. Let the visitor hide its motion without JS. */
+.visual-wrap {
+  position: relative;
+}
+.animation-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  font-size: 0.75rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+.animation-toggle input {
+  accent-color: var(--accent);
+}
+.visual-wrap:has(input:checked) .mascot {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animation-toggle {
     display: none;
   }
 }

@@ -48,21 +48,14 @@ export function App({ locale }: { locale: Locale }) {
   useSiteMotion(mainRef);
   const t = copy[locale];
   const s = sectionCopy[locale];
-  const nav = [
-    ['ecosystem', t.ecosystem],
-    ['copc', s.copc],
-    ['tools', s.tools],
-    ['products', t.products],
-    ['engineering', t.engineering],
-  ];
   return (
     <>
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:z-20 focus:bg-background focus:p-4">
+        className="sr-only focus:not-sr-only focus:absolute focus:z-30 focus:bg-background focus:p-4">
         {t.skip}
       </a>
-      <header className="border-b border-border fixed top-0 z-20 w-full bg-background/80 backdrop-blur-sm">
+      <header className="border-b border-border sticky top-0 z-20 w-full bg-background/80 backdrop-blur-sm">
         <div className="shell flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-5">
           <a
             href={locale === 'ko' ? '/ko' : '/'}

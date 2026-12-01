@@ -16,7 +16,7 @@ export function Hero({ locale }: { locale: Locale }) {
 
   return (
     <section id="hero" className="hero border-b border-border">
-      <div className="hero-stage ">
+      <div className="hero-stage">
         {/* Main brand typography */}
         <h1 aria-label="FrilLab" className="hero-brand-title" data-brand-title>
           <span className="hero-brand-prefix" aria-hidden="true">

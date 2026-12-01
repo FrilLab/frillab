@@ -21,17 +21,20 @@
 
     <main class="main">
       <section class="error-content">
-        <div class="visual" aria-hidden="true">
+        <div class="visual-wrap">
+          <div class="visual" aria-hidden="true">
           <span class="error-number">404</span>
 
           <picture class="mascot">
             <source
               media="(prefers-reduced-motion: reduce)"
-              srcset="
-                data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7
-              " />
+              srcset="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" />
             <img src="/brand/frillab-intro.gif" alt="" decoding="async" />
           </picture>
+          </div>
+          <label class="animation-toggle">
+            <input type="checkbox" /> Hide animation
+          </label>
         </div>
 
         <h1>Lost in the <span>Lab.</span></h1>
@@ -39,7 +42,8 @@
         <p class="description">
           Not every experiment leads somewhere.
           <br />
-          This page might be missing or still in the making.
+          The page you requested could not be found.<br />
+          It might still be in the making.
         </p>
 
         <nav class="navigation" aria-label="Return to FrilLab">
