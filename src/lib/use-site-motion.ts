@@ -1,62 +1,340 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect, type RefObject } from 'react';
 
-/** Browser-only enhancement. The prerendered page never depends on animation. */
-export function useSiteMotion(root:RefObject<HTMLElement|null>) {
-  useEffect(()=>{
-    const scope=root.current;
-    if(!scope || typeof window.matchMedia!=="function") return;
-    let disposed=false;
-    let cleanup:(()=>void)|undefined;
+export function useSiteMotion(root: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const scope = root.current;
+
+    if (!scope || typeof window.matchMedia !== 'function') {
+      return;
+    }
+
+    let disposed = false;
+    let cleanup: (() => void) | undefined;
 
     async function initializeMotion(scope: HTMLElement) {
-      const [{gsap},{ScrollTrigger}]=await Promise.all([import("gsap"),import("gsap/ScrollTrigger")]);
-      if(disposed) return;
-      gsap.registerPlugin(ScrollTrigger);
-      const media=gsap.matchMedia(scope);
-      cleanup=()=>media.revert();
+      const [{ gsap }, { ScrollTrigger }] = await Promise.all([
+        import('gsap'),
+        import('gsap/ScrollTrigger'),
+      ]);
 
-      media.add("(prefers-reduced-motion: no-preference)",()=>{
-        const hero=scope.querySelector<HTMLElement>("#hero");
-        const primary=hero?.querySelector<HTMLElement>("[data-hero-primary]");
-        const alternate=hero?.querySelector<HTMLElement>("[data-hero-secondary]");
-        if(hero && primary && alternate){
-          // Large typographic motion; native scroll, no pinning or autoplay.
-          const words=primary.querySelectorAll("[data-hero-word]");
-          const intro=hero.querySelectorAll("[data-hero-intro]");
-          if(window.scrollY<60){
-            gsap.fromTo(words,{yPercent:105,opacity:0},{yPercent:0,opacity:1,duration:0.95,stagger:0.12,ease:"power4.out",clearProps:"transform,opacity"});
-            gsap.fromTo(intro,{y:36,opacity:0},{y:0,opacity:1,duration:0.7,delay:0.35,stagger:0.10,ease:"power3.out",clearProps:"transform,opacity"});
+      if (disposed) return;
+
+      gsap.registerPlugin(ScrollTrigger);
+
+      const media = gsap.matchMedia(scope);
+
+      cleanup = () => media.revert();
+
+      media.add('(prefers-reduced-motion: no-preference)', () => {
+        const hero = scope.querySelector<HTMLElement>('#hero');
+
+        let cleanupBrand: (() => void) | undefined;
+
+        if (hero) {
+          const brand = hero.querySelector('[data-brand-title]');
+
+          const words = Array.from(
+            hero.querySelectorAll<HTMLElement>('[data-brand-word]'),
+          );
+
+          const suffix = hero.querySelector<HTMLElement>('.hero-brand-suffix');
+
+          const toggle = hero.querySelector<HTMLButtonElement>(
+            '[data-brand-toggle]',
+          );
+
+          const primary = hero.querySelector<HTMLElement>(
+            '[data-hero-primary]',
+          );
+
+          const alternate = hero.querySelector<HTMLElement>(
+            '[data-hero-secondary]',
+          );
+
+          // 1. Initial entrance
+
+          if (brand && window.scrollY < 60) {
+            gsap.fromTo(
+              brand,
+              { y: 65, opacity: 0 },
+              {
+                y: 0,
+                opacity: 1,
+                duration: 1.1,
+                ease: 'power4.out',
+                clearProps: 'transform,opacity',
+              },
+            );
+
+            gsap.fromTo(
+              hero.querySelectorAll('[data-hero-intro]'),
+              { y: 30, opacity: 0 },
+              {
+                y: 0,
+                opacity: 1,
+                duration: 0.7,
+                delay: 0.3,
+                stagger: 0.12,
+                ease: 'power3.out',
+                clearProps: 'transform,opacity',
+              },
+            );
           }
-          gsap.set(alternate,{autoAlpha:0,yPercent:65});
-          gsap.timeline({
-            defaults:{ease:"none"},
-            scrollTrigger:{trigger:hero,start:"top top",end:()=>"+="+Math.round(Math.min(window.innerHeight*.36,300)),scrub:0.25,invalidateOnRefresh:true},
-          }).to(primary,{autoAlpha:0,yPercent:-65,duration:0.55},0)
-            .to(alternate,{autoAlpha:1,yPercent:0,duration:0.65},0.28);
+
+          // 2. Brand suffix rotation
+
+          if (suffix && words.length > 1) {
+            // Measure each word in em units so that widths
+            // remain proportional to the responsive font size.
+            const fontSize = parseFloat(getComputedStyle(suffix).fontSize);
+
+            const widths = words.map(
+              (word) => `${word.getBoundingClientRect().width / fontSize}em`,
+            );
+
+            gsap.set(suffix, {
+              width: widths[0],
+            });
+
+            gsap.set(words.slice(1), {
+              autoAlpha: 0,
+              yPercent: 110,
+            });
+
+            const brandTimeline = gsap.timeline({
+              repeat: -1,
+              paused: true,
+            });
+
+            const holdDuration = 1.4;
+            const transitionDuration = 1.35;
+
+            words.forEach((current, index) => {
+              const nextIndex = (index + 1) % words.length;
+              const next = words[nextIndex];
+
+              const position =
+                index * (holdDuration + transitionDuration) + holdDuration;
+
+              brandTimeline
+                // Animate the logo width.
+                .to(
+                  suffix,
+                  {
+                    width: widths[nextIndex],
+                    duration: transitionDuration,
+                    ease: 'power3.inOut',
+                  },
+                  position,
+                )
+
+                // Move the current word upward.
+                .to(
+                  current,
+                  {
+                    yPercent: -110,
+                    autoAlpha: 0,
+                    duration: transitionDuration,
+                    ease: 'power3.inOut',
+                  },
+                  position,
+                )
+
+                // Reveal the next word from below.
+                .fromTo(
+                  next,
+                  {
+                    yPercent: 110,
+                    autoAlpha: 0,
+                  },
+                  {
+                    yPercent: 0,
+                    autoAlpha: 1,
+                    duration: transitionDuration,
+                    ease: 'power3.inOut',
+                    immediateRender: false,
+                  },
+                  position,
+                );
+            });
+
+            // Keep the existing playback controls,
+            // visibility handling and cleanup below.
+
+            let manuallyPaused = false;
+            let inView = false;
+
+            function syncPlayback() {
+              brandTimeline.paused(
+                manuallyPaused || !inView || document.hidden,
+              );
+            }
+
+            const visibilityTrigger = ScrollTrigger.create({
+              trigger: hero,
+              start: 'top bottom',
+              end: 'bottom 45%',
+              onToggle: (self) => {
+                inView = self.isActive;
+                syncPlayback();
+              },
+            });
+
+            inView = visibilityTrigger.isActive;
+
+            function togglePlayback() {
+              manuallyPaused = !manuallyPaused;
+
+              toggle?.setAttribute('aria-pressed', String(manuallyPaused));
+
+              syncPlayback();
+            }
+
+            if (toggle) {
+              toggle.hidden = false;
+              toggle.addEventListener('click', togglePlayback);
+            }
+
+            document.addEventListener('visibilitychange', syncPlayback);
+
+            syncPlayback();
+
+            cleanupBrand = () => {
+              document.removeEventListener('visibilitychange', syncPlayback);
+
+              toggle?.removeEventListener('click', togglePlayback);
+
+              if (toggle) {
+                toggle.hidden = true;
+                toggle.setAttribute('aria-pressed', 'false');
+              }
+            };
+          }
+
+          // 3. Scroll-driven slogan
+
+          if (primary && alternate) {
+            gsap.set(alternate, {
+              autoAlpha: 0,
+              yPercent: 110,
+            });
+
+            gsap
+              .timeline({
+                defaults: { ease: 'none' },
+
+                scrollTrigger: {
+                  trigger: hero,
+                  start: 'top top',
+                  end: () =>
+                    '+=' + Math.round(Math.min(window.innerHeight * 0.35, 300)),
+                  scrub: 0.35,
+                  invalidateOnRefresh: true,
+                },
+              })
+              .to(
+                primary,
+                {
+                  yPercent: -110,
+                  autoAlpha: 0,
+                  duration: 0.6,
+                },
+                0,
+              )
+              .to(
+                alternate,
+                {
+                  yPercent: 0,
+                  autoAlpha: 1,
+                  duration: 0.7,
+                },
+                0.2,
+              );
+          }
         }
 
-        // Animate the non-interactive headings and visible row contents, not hit areas.
-        // No element is hidden before its trigger; anchor and keyboard navigation stay usable.
-        scope.querySelectorAll<HTMLElement>("[data-scroll-reveal]").forEach(el=>{
-          if(el.getBoundingClientRect().top<window.innerHeight) return;
-          const targets=el.matches(".project-row,.workflow-row")?Array.from(el.children):[el];
-          gsap.fromTo(targets,{y:40,opacity:0.22},{
-            y:0,opacity:1,duration:0.72,ease:"power3.out",immediateRender:false,stagger:0.055,clearProps:"transform,opacity",
-            scrollTrigger:{trigger:el,start:"top 96%",once:true},
+        // 4. Section entrance animations
+
+        scope
+          .querySelectorAll<HTMLElement>('[data-scroll-reveal]')
+          .forEach((element) => {
+            if (element.getBoundingClientRect().top < window.innerHeight) {
+              return;
+            }
+
+            const targets = element.matches('.project-row,.workflow-row')
+              ? Array.from(element.children)
+              : [element];
+
+            gsap.fromTo(
+              targets,
+              {
+                y: 40,
+                opacity: 0.22,
+              },
+              {
+                y: 0,
+                opacity: 1,
+                duration: 0.72,
+                ease: 'power3.out',
+                stagger: 0.055,
+                immediateRender: false,
+                clearProps: 'transform,opacity',
+
+                scrollTrigger: {
+                  trigger: element,
+                  start: 'top 96%',
+                  once: true,
+                },
+              },
+            );
           });
-        });
-        scope.querySelectorAll<SVGSVGElement>(".section-mark").forEach(mark=>{
-          const shape=mark.querySelector("[data-mark-motion]");
-          if(!shape) return;
-          const gear=shape.classList.contains("gear-mark");
-          gsap.fromTo(shape,{rotation:gear?-70:-12,x:gear?0:32},{rotation:gear?100:0,x:0,svgOrigin:"72 44",ease:"none",scrollTrigger:{trigger:mark,start:"top bottom",end:"bottom 28%",scrub:0.5}});
-        });
+
+        // 5. Section mark animations
+
+        scope
+          .querySelectorAll<SVGSVGElement>('.section-mark')
+          .forEach((mark) => {
+            const shape = mark.querySelector('[data-mark-motion]');
+
+            if (!shape) return;
+
+            const gear = shape.classList.contains('gear-mark');
+
+            gsap.fromTo(
+              shape,
+              {
+                rotation: gear ? -70 : -12,
+                x: gear ? 0 : 32,
+              },
+              {
+                rotation: gear ? 100 : 0,
+                x: 0,
+                svgOrigin: '72 44',
+                ease: 'none',
+
+                scrollTrigger: {
+                  trigger: mark,
+                  start: 'top bottom',
+                  end: 'bottom 28%',
+                  scrub: 0.5,
+                },
+              },
+            );
+          });
+
+        return cleanupBrand;
       });
     }
-    void initializeMotion(scope).catch(()=>{
+
+    void initializeMotion(scope).catch(() => {
       cleanup?.();
-      cleanup=undefined;
+      cleanup = undefined;
     });
-    return ()=>{disposed=true;cleanup?.();};
-  },[root]);
+
+    return () => {
+      disposed = true;
+      cleanup?.();
+    };
+  }, [root]);
 }

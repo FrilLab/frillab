@@ -1,156 +1,285 @@
-import { test } from "node:test";
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-const read = path => readFileSync(path,"utf8");
-test("English and Korean pages contain prerendered content and canonical metadata", () => {
-  for (const [path,lang,canonical] of [["dist/index.html","en","https://frillab.com/"],["dist/ko.html","ko","https://frillab.com/ko"]]) {
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const read = (path) => readFileSync(path, 'utf8');
+test('English and Korean pages contain prerendered content and canonical metadata', () => {
+  for (const [path, lang, canonical] of [
+    ['dist/index.html', 'en', 'https://frillab.com/'],
+    ['dist/ko.html', 'ko', 'https://frillab.com/ko'],
+  ]) {
     const html = read(path);
-    assert.ok(html.includes('<html lang="'+lang+'">'));
+    assert.ok(html.includes('<html lang="' + lang + '">'));
     assert.ok(html.includes('<h1'));
-    assert.ok(html.includes('rel="canonical" href="'+canonical+'"'));
-    for (const id of ["ecosystem","copc","tools","products","engineering","open-source"]) assert.ok(html.includes('id="'+id+'"'));
-    assert.ok(html.includes("https://studio.frillab.com"));
-    assert.ok(html.includes("https://github.com/FrilLab/frilassets"));
+    assert.ok(html.includes('rel="canonical" href="' + canonical + '"'));
+    for (const id of [
+      'ecosystem',
+      'copc',
+      'tools',
+      'products',
+      'engineering',
+      'open-source',
+    ])
+      assert.ok(html.includes('id="' + id + '"'));
+    assert.ok(html.includes('https://studio.frillab.com'));
+    assert.ok(html.includes('https://github.com/FrilLab/frilassets'));
   }
 });
-test("redirect destinations are fixed HTTPS URLs on approved hosts", () => {
+test('redirect destinations are fixed HTTPS URLs on approved hosts', () => {
   const paths = new Set();
-  for (const line of read("dist/_redirects").trim().split("\n")) {
-    const [path,destination,status] = line.split(/\s+/);
-    assert.match(path,/^\/[a-z-]+$/);
+  for (const line of read('dist/_redirects').trim().split('\n')) {
+    const [path, destination, status] = line.split(/\s+/);
+    assert.match(path, /^\/[a-z-]+$/);
     assert.ok(!paths.has(path));
     paths.add(path);
     const url = new URL(destination);
-    assert.equal(url.protocol,"https:");
-    assert.ok(["github.com","studio.frillab.com"].includes(url.hostname));
-    assert.equal(status,"302");
+    assert.equal(url.protocol, 'https:');
+    assert.ok(['github.com', 'studio.frillab.com'].includes(url.hostname));
+    assert.equal(status, '302');
   }
 });
-test("security headers, sitemap and real 404 are included", () => {
-  assert.ok(read("dist/_headers").includes("frame-ancestors 'none'"));
-  assert.ok(read("dist/sitemap.xml").includes("https://frillab.com/ko"));
-  assert.ok(read("dist/404.html").includes("noindex"));
-  const config=JSON.parse(read("wrangler.jsonc"));
-  assert.equal(config.main,undefined);
-  assert.equal(config.assets.not_found_handling,"404-page");
+test('security headers, sitemap and real 404 are included', () => {
+  assert.ok(read('dist/_headers').includes("frame-ancestors 'none'"));
+  assert.ok(read('dist/sitemap.xml').includes('https://frillab.com/ko'));
+  assert.ok(read('dist/404.html').includes('noindex'));
+  const config = JSON.parse(read('wrangler.jsonc'));
+  assert.equal(config.main, undefined);
+  assert.equal(config.assets.not_found_handling, '404-page');
 });
 
-test("static delivery preserves defense-in-depth headers and no runtime Worker", () => {
-  const headers = read("dist/_headers");
+test('static delivery preserves defense-in-depth headers and no runtime Worker', () => {
+  const headers = read('dist/_headers');
   for (const expected of [
-    "Strict-Transport-Security: max-age=31536000",
-    "X-Content-Type-Options: nosniff",
-    "X-Frame-Options: DENY",
-    "Referrer-Policy: strict-origin-when-cross-origin",
+    'Strict-Transport-Security: max-age=31536000',
+    'X-Content-Type-Options: nosniff',
+    'X-Frame-Options: DENY',
+    'Referrer-Policy: strict-origin-when-cross-origin',
     "script-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'none'",
     "worker-src 'none'",
     "frame-ancestors 'none'",
-  ]) assert.ok(headers.includes(expected), expected);
+  ])
+    assert.ok(headers.includes(expected), expected);
   assert.ok(!headers.includes("'unsafe-inline'"));
   assert.ok(!headers.includes("'unsafe-eval'"));
-  const config = JSON.parse(read("wrangler.jsonc"));
+  const config = JSON.parse(read('wrangler.jsonc'));
   assert.equal(config.workers_dev, false);
   assert.equal(config.preview_urls, false);
-  assert.deepEqual(config.routes, [{pattern:"frillab.com",custom_domain:true}]);
+  assert.deepEqual(config.routes, [
+    { pattern: 'frillab.com', custom_domain: true },
+  ]);
   assert.equal(config.main, undefined);
-  assert.equal(config.assets.directory, "./dist");
+  assert.equal(config.assets.directory, './dist');
 });
 
-test("homepage has distinct groups and no resource catalog or install examples", () => {
+test('homepage has distinct groups and no resource catalog or install examples', () => {
   const groups = {
-    ecosystem: ["FrilAssets","FrilAdd","FrilCraft","FrilRegistry","FrilRemotion"],
-    copc: ["COPC Adapter","COPC Tiles","COPC Tiles Validate"],
-    tools: ["FrilLens","FrilSub","FrilVault","DustFril","Frilume"],
-    products: ["FrilStudio","FrilDay","Sisyphus Academy"],
+    ecosystem: [
+      'FrilAssets',
+      'FrilAdd',
+      'FrilCraft',
+      'FrilRegistry',
+      'FrilRemotion',
+    ],
+    copc: ['COPC Adapter', 'COPC Tiles', 'COPC Tiles Validate'],
+    tools: ['FrilLens', 'FrilSub', 'FrilVault', 'DustFril', 'Frilume'],
+    products: ['FrilStudio', 'FrilDay', 'Sisyphus Academy'],
   };
-  for (const path of ["dist/index.html","dist/ko.html"]) {
-    const html=read(path);
-    for (const [id,names] of Object.entries(groups)) {
-      const start=html.indexOf('<section id="'+id+'"');
-      assert.ok(start>=0,id);
-      const end=html.indexOf("</section>",start);
-      assert.ok(end>start,id);
-      const section=html.slice(start,end);
-      for (const name of names) assert.ok(section.includes(">"+name+"<"),name);
-      for (const [otherId,otherNames] of Object.entries(groups)) {
-        if(otherId!==id) for (const name of otherNames) assert.ok(!section.includes(">"+name+"<"),name+" in "+id);
+  for (const path of ['dist/index.html', 'dist/ko.html']) {
+    const html = read(path);
+    for (const [id, names] of Object.entries(groups)) {
+      const start = html.indexOf('<section id="' + id + '"');
+      assert.ok(start >= 0, id);
+      const end = html.indexOf('</section>', start);
+      assert.ok(end > start, id);
+      const section = html.slice(start, end);
+      for (const name of names)
+        assert.ok(section.includes('>' + name + '<'), name);
+      for (const [otherId, otherNames] of Object.entries(groups)) {
+        if (otherId !== id)
+          for (const name of otherNames)
+            assert.ok(!section.includes('>' + name + '<'), name + ' in ' + id);
       }
     }
-    for (const removed of ['id="resources"','href="#resources"','id="project-search"',"Envelope Reveal","Wedding Journey","--dry-run","registry/public/assets.json"]) assert.ok(!html.includes(removed),removed);
+    for (const removed of [
+      'id="resources"',
+      'href="#resources"',
+      'id="project-search"',
+      'Envelope Reveal',
+      'Wedding Journey',
+      '--dry-run',
+      'registry/public/assets.json',
+    ])
+      assert.ok(!html.includes(removed), removed);
     assert.ok(html.includes('aria-pressed="true"'));
   }
 });
 
-test("service destinations and public repository links are separately prerendered", () => {
-  for (const path of ["dist/index.html","dist/ko.html"]) {
-    const html=read(path);
-    for (const sub of ["assets","add","craft","registry","remotion","studio"]) assert.ok(html.includes('href="https://'+sub+'.frillab.com"'),sub);
-    for (const sub of ["lens","sub","vault","dust","ume","day","sisyphus","copc-adapter","copc-tiles","copc-tiles-validate","docs"]) assert.ok(!html.includes("https://"+sub+".frillab.com"),sub);
-    for (const repo of ["frilassets","friladd","frilcraft","frilregistry","frilremotion","frillens","frilsub","frilvault","dustfril","frilume","frilday","sisyphus","copc-adapter","copc-tiles","copc-tiles-validate","Engineering-Standard"]) assert.ok(html.includes('href="https://github.com/FrilLab/'+repo+'"'),repo);
-    for (const repo of ["frilstudio","frilingo","taegeuk-defense","Polity","people-unfold",".github-private"]) assert.ok(!html.includes("https://github.com/FrilLab/"+repo),repo);
+test('service destinations and public repository links are separately prerendered', () => {
+  for (const path of ['dist/index.html', 'dist/ko.html']) {
+    const html = read(path);
+    for (const sub of [
+      'assets',
+      'add',
+      'craft',
+      'registry',
+      'remotion',
+      'studio',
+    ])
+      assert.ok(html.includes('href="https://' + sub + '.frillab.com"'), sub);
+    for (const sub of [
+      'lens',
+      'sub',
+      'vault',
+      'dust',
+      'ume',
+      'day',
+      'sisyphus',
+      'copc-adapter',
+      'copc-tiles',
+      'copc-tiles-validate',
+      'docs',
+    ])
+      assert.ok(!html.includes('https://' + sub + '.frillab.com'), sub);
+    for (const repo of [
+      'frilassets',
+      'friladd',
+      'frilcraft',
+      'frilregistry',
+      'frilremotion',
+      'frillens',
+      'frilsub',
+      'frilvault',
+      'dustfril',
+      'frilume',
+      'frilday',
+      'sisyphus',
+      'copc-adapter',
+      'copc-tiles',
+      'copc-tiles-validate',
+      'Engineering-Standard',
+    ])
+      assert.ok(
+        html.includes('href="https://github.com/FrilLab/' + repo + '"'),
+        repo,
+      );
+    for (const repo of [
+      'frilstudio',
+      'frilingo',
+      'taegeuk-defense',
+      'Polity',
+      'people-unfold',
+      '.github-private',
+    ])
+      assert.ok(!html.includes('https://github.com/FrilLab/' + repo), repo);
     assert.ok(html.includes('id="workflow-detail"'));
     assert.ok(html.includes('aria-controls="workflow-detail"'));
-    assert.ok(!html.includes(".frilab.com"));
+    assert.ok(!html.includes('.frilab.com'));
   }
-  assert.ok(read("dist/index.html").includes("Website planned"));
-  assert.ok(read("dist/ko.html").includes("웹사이트 준비 중"));
+  assert.ok(read('dist/index.html').includes('Website planned'));
+  assert.ok(read('dist/ko.html').includes('웹사이트 준비 중'));
 });
 
-test("both locales prerender a static hero, version and support footer", () => {
-  const pkg=JSON.parse(read("package.json"));
-  const lock=JSON.parse(read("package-lock.json"));
-  assert.equal(lock.packages[""].dependencies.gsap,pkg.dependencies.gsap);
-  assert.equal(lock.packages["node_modules/gsap"].version,pkg.dependencies.gsap);
-  for (const path of ["dist/index.html","dist/ko.html"]) {
-    const html=read(path);
-    for(const value of ['aria-label="Free. Frictionless. Lab."','data-hero-primary','data-hero-secondary','data-scroll-reveal','data-site-version','mailto:support@frillab.com','data-slot="button"']) assert.ok(html.includes(value),value);
-    assert.match(html, new RegExp("v"+pkg.version.replaceAll(".","\\.")));
+test('both locales prerender a static hero, version and support footer', () => {
+  const pkg = JSON.parse(read('package.json'));
+  const lock = JSON.parse(read('package-lock.json'));
+  assert.equal(lock.packages[''].dependencies.gsap, pkg.dependencies.gsap);
+  assert.equal(
+    lock.packages['node_modules/gsap'].version,
+    pkg.dependencies.gsap,
+  );
+  for (const path of ['dist/index.html', 'dist/ko.html']) {
+    const html = read(path);
+    for (const value of [
+      'aria-label="Free. Frictionless. Lab."',
+      'data-hero-primary',
+      'data-hero-secondary',
+      'data-scroll-reveal',
+      'data-site-version',
+      'mailto:support@frillab.com',
+      'data-slot="button"',
+    ])
+      assert.ok(html.includes(value), value);
+    assert.match(html, new RegExp('v' + pkg.version.replaceAll('.', '\\.')));
     assert.ok(!html.includes('style="opacity:0'));
   }
-  assert.ok(read("dist/index.html").includes("An independent software lab."));
-  assert.ok(read("dist/ko.html").includes("독립적인 소프트웨어 연구소."));
-  const button=read("src/components/ui/button.tsx");
-  assert.ok(button.includes("export function Button"));
-  assert.ok(button.includes("export const buttonVariants"));
+  assert.ok(read('dist/index.html').includes('An independent software lab.'));
+  assert.ok(read('dist/ko.html').includes('독립적인 소프트웨어 연구소.'));
+  const button = read('src/components/ui/button.tsx');
+  assert.ok(button.includes('export function Button'));
+  assert.ok(button.includes('export const buttonVariants'));
 });
 
-test("ecosystem selection spans the row and footer is minimal", () => {
-  for (const path of ["dist/index.html","dist/ko.html"]) {
-    const html=read(path);
+test('ecosystem selection spans the row and footer is minimal', () => {
+  for (const path of ['dist/index.html', 'dist/ko.html']) {
+    const html = read(path);
     assert.match(html, /<li[^>]*data-active="true"[^>]*>/);
-    assert.match(html, /<button[^>]*aria-pressed="true"[^>]*aria-controls="workflow-detail"/);
-    const footer=html.slice(html.indexOf("<footer"),html.indexOf("</footer>"));
-    for(const value of ["FrilLab","mailto:support@frillab.com","Version v"+JSON.parse(read("package.json")).version]) assert.ok(footer.includes(value),value);
-    for(const value of ["Build. Experiment. Evolve.","Release history","릴리스 기록","Website source","웹사이트 소스","/frillab/releases","https://github.com/","GitHub / FrilLab"]) assert.ok(!footer.includes(value),value);
-    assert.equal((footer.match(/<a\s/g)||[]).length,1);
+    assert.match(
+      html,
+      /<button[^>]*aria-pressed="true"[^>]*aria-controls="workflow-detail"/,
+    );
+    const footer = html.slice(
+      html.indexOf('<footer'),
+      html.indexOf('</footer>'),
+    );
+    for (const value of [
+      'FrilLab',
+      'mailto:support@frillab.com',
+      'Version v' + JSON.parse(read('package.json')).version,
+    ])
+      assert.ok(footer.includes(value), value);
+    for (const value of [
+      'Build. Experiment. Evolve.',
+      'Release history',
+      '릴리스 기록',
+      'Website source',
+      '웹사이트 소스',
+      '/frillab/releases',
+      'https://github.com/',
+      'GitHub / FrilLab',
+    ])
+      assert.ok(!footer.includes(value), value);
+    assert.equal((footer.match(/<a\s/g) || []).length, 1);
     assert.ok(footer.includes('class="brand-fril">Fril</span>'));
     assert.ok(footer.includes('class="brand-lab">Lab</span>'));
-    assert.ok(footer.includes('href="mailto:support@frillab.com" class="project-link"'));
+    assert.ok(
+      footer.includes('href="mailto:support@frillab.com" class="project-link"'),
+    );
   }
 });
 
-test("brand stage and compact visual marks are prerendered", () => {
-  const css=read("src/styles.css");
-  assert.ok(css.includes("--brand-fril: #1186CE"));
-  assert.ok(css.includes("--brand-lab: #FFCD49"));
-  for(const path of ["dist/index.html","dist/ko.html"]){
-    const html=read(path);
+test('brand stage and compact visual marks are prerendered', () => {
+  const css = read('src/styles.css');
+  assert.ok(css.includes('--brand-fril: #1186CE'));
+  assert.ok(css.includes('--brand-lab: #FFCD49'));
+  for (const path of ['dist/index.html', 'dist/ko.html']) {
+    const html = read(path);
     assert.ok(html.includes('class="hero-stage"'));
     assert.ok(html.includes('class="brand-fril">Fril</span>'));
     assert.ok(html.includes('class="brand-lab">Lab</span>'));
-    assert.equal((html.match(/class="section-mark"/g)||[]).length,5);
+    assert.equal((html.match(/class="section-mark"/g) || []).length, 5);
     assert.ok(html.includes('class="gear-mark"'));
   }
 });
 
-test("brand accents stay on text and arrows rather than row fills", () => {
-  const css=read("src/styles.css");
-  assert.doesNotMatch(css,/background(?:-color)?:\s*var\(--brand-(?:fril|lab)\)/);
-  assert.match(css,/\.workflow-row\[data-active="true"\]\s*\{\s*background: var\(--muted\)/);
-  assert.match(css,/\.workflow-row\[data-active="true"\] \.workflow-number/);
-  assert.match(css,/\.project-link:focus-visible svg\s*\{\s*color: var\(--brand-arrow\)/);
-  assert.match(css,/\.project-link:hover, \.project-link:focus-visible\s*\{\s*color: var\(--brand-arrow\)/);
+test('brand accents stay on text and arrows rather than row fills', () => {
+  const css = read('src/styles.css');
+  assert.doesNotMatch(
+    css,
+    /background(?:-color)?:\s*var\(--brand-(?:fril|lab)\)/,
+  );
+  assert.match(
+    css,
+    /\.workflow-row\[data-active="true"\]\s*\{\s*background: var\(--muted\)/,
+  );
+  assert.match(css, /\.workflow-row\[data-active="true"\] \.workflow-number/);
+  assert.match(
+    css,
+    /\.project-link:focus-visible svg\s*\{\s*color: var\(--brand-arrow\)/,
+  );
+  assert.match(
+    css,
+    /\.project-link:hover, \.project-link:focus-visible\s*\{\s*color: var\(--brand-arrow\)/,
+  );
 });
