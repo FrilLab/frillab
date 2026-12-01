@@ -8,7 +8,7 @@ export function useSiteMotion(root:RefObject<HTMLElement|null>) {
     let disposed=false;
     let cleanup:(()=>void)|undefined;
 
-    async function initializeMotion() {
+    async function initializeMotion(scope: HTMLElement) {
       const [{gsap},{ScrollTrigger}]=await Promise.all([import("gsap"),import("gsap/ScrollTrigger")]);
       if(disposed) return;
       gsap.registerPlugin(ScrollTrigger);
@@ -53,7 +53,7 @@ export function useSiteMotion(root:RefObject<HTMLElement|null>) {
         });
       });
     }
-    void initializeMotion().catch(()=>{
+    void initializeMotion(scope).catch(()=>{
       cleanup?.();
       cleanup=undefined;
     });
