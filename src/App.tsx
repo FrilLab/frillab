@@ -72,7 +72,7 @@ export function App({ locale }: { locale: Locale }) {
           <a href="mailto:support@frillab.com" className="inline-flex min-h-11 items-center underline decoration-border underline-offset-4 hover:decoration-current">support@frillab.com</a>
         </div>
         <div className="flex flex-col items-start gap-2 sm:items-end">
-          <span data-site-version className="font-mono text-xs">{locale==="ko"?"버전":"Version"} v{packageInfo.version}</span>
+          <span data-site-version className="font-mono text-xs">{(locale==="ko"?"버전":"Version")+" v"+packageInfo.version}</span>
           <a className="hover:text-foreground" href={links.github+"/frillab/releases"}>{locale==="ko"?"릴리스 기록":"Release history"}</a>
           <a className="hover:text-foreground" href={links.github}>GitHub / FrilLab</a>
           <a className="hover:text-foreground" href={links.github+"/frillab"}>{locale==="ko"?"웹사이트 소스":"Website source"}</a>

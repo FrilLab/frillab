@@ -22,6 +22,7 @@ export function useSiteMotion(root:RefObject<HTMLElement|null>) {
           // Transform individual words once on entry, then exchange the brand phrases
           // with native scrolling. No autoplay, pinning or intercepted scroll events.
           gsap.fromTo(primary.querySelectorAll("[data-hero-word]"),{y:18,opacity:0.72},{y:0,opacity:1,duration:0.65,stagger:0.08,ease:"power3.out"});
+          gsap.fromTo(hero.querySelectorAll("[data-hero-intro]"),{y:8,opacity:0.78},{y:0,opacity:1,duration:0.5,stagger:0.06,ease:"power2.out"});
           gsap.set(alternate,{autoAlpha:0,y:18});
           gsap.timeline({
             defaults:{ease:"none"},
