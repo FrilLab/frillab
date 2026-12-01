@@ -38,3 +38,5 @@ See [deployment](docs/DEPLOYMENT.md). The production domain is a target, not a c
 - [Security operations and repository settings](docs/SECURITY.md)
 
 The website source is publicly visible; no open-source license is implied for the website's original code. Linked projects have independent licenses.
+
+The footer shows the website version from `package.json` and the support address `support@frillab.com`. GSAP motion is an optional browser enhancement. Keep reduced-motion behavior and static prerendered output intact.

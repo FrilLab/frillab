@@ -19,3 +19,7 @@ The organization homepage explains project responsibilities and links to their o
 ## Interactive navigation
 
 Interactive design is a requirement, not ornament. The ecosystem explorer updates project details on selection, while all project destinations remain available. Other sections use simple grouped project rows with clear links. Use source-owned shadcn/ui controls and neutral semantic tokens. Keep destinations as normal anchors; a planned domain is visibly marked, and public GitHub links are independent. Use short state transitions, no scroll hijacking, autoplay, pointer-only actions or unnecessary animation runtimes. Respect reduced motion and preserve keyboard access and a useful initial prerendered directory.
+
+## Motion and footer
+
+GSAP and ScrollTrigger are the sole JavaScript motion runtime. The hero exchanges the original brand headline with Build. Experiment. Evolve. as the visitor scrolls; the accessible headline stays stable. Section headings and project rows use short, one-time entrance transitions. Keep native scrolling, no autoplay or pinning, neutral colors, and all content readable without animation. Respect prefers-reduced-motion and avoid layout shifts. The footer must show the current build version from package.json, release history and support@frillab.com.

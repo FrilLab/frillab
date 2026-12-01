@@ -9,6 +9,8 @@
   --border: #d4d4d4;
   --primary: #171717;
   --primary-foreground: #fafafa;
+  --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -19,6 +21,8 @@
     --border: #414141;
     --primary: #f5f5f5;
     --primary-foreground: #171717;
+    --destructive: #b91c1c;
+    --destructive-foreground: #ffffff;
   }
 }
 @theme inline {
@@ -29,6 +33,8 @@
   --color-border: var(--border);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
 }
 @layer base {
   html { scroll-padding-top: 2rem; }
@@ -56,4 +62,19 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .workflow-enter { animation: none; }
+}
+
+/* Both phrases occupy the same grid cell; text changes without layout shifts. */
+.hero-heading { display: grid; }
+.hero-layer { grid-area: 1 / 1; min-width: 0; }
+.hero-line { display: block; overflow-wrap: anywhere; }
+.hero-line [data-hero-word] { display: inline-block; max-width: 100%; }
+.hero-alternate { opacity: 0; visibility: hidden; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .hero-alternate { opacity: 0 !important; visibility: hidden !important; }
+  [data-hero-primary], [data-hero-word], [data-scroll-reveal] {
+    opacity: 1 !important;
+    visibility: visible !important;
+    transform: none !important;
+  }
 }

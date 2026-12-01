@@ -23,7 +23,7 @@ export function WorkflowExplorer({locale}:{locale:Locale}) {
     <p className="mb-4 text-sm text-muted-foreground">{s.workflowHint}</p>
     <div className="grid gap-8 border-y border-border py-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
       <ul aria-label={s.workflow} className="divide-y divide-border">
-        {ecosystem.map((project,i)=><li key={project.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0">
+        {ecosystem.map((project,i)=><li key={project.id} data-scroll-reveal className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3 first:pt-0 last:pb-0">
           <Button type="button" variant="ghost" aria-pressed={active===project.id} aria-controls="workflow-detail" onClick={()=>setActive(project.id)} className="workflow-step h-auto justify-start gap-3 rounded-sm px-2 py-3 text-left aria-pressed:bg-primary aria-pressed:text-primary-foreground">
             <span className="font-mono text-xs opacity-70">0{i+1}</span><span className="font-semibold">{project.name}</span>
           </Button>
@@ -47,7 +47,7 @@ export function ProjectGroup({locale,category}:{locale:Locale;category:Category}
   const t=directoryCopy[locale];
   const group=projects.filter(p=>p.category===category);
   return <ul className="divide-y divide-border border-y border-border">
-    {group.map(project=><li key={project.id} className="project-row grid gap-2 py-5 transition-colors hover:bg-muted/40 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.3fr)] md:items-center">
+    {group.map(project=><li key={project.id} data-scroll-reveal className="project-row grid gap-2 py-5 transition-colors hover:bg-muted/40 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.3fr)] md:items-center">
       <h3 className="text-xl font-semibold tracking-tight">{project.name}</h3>
       <p className="text-sm leading-relaxed text-muted-foreground">{project.description[locale]}</p>
       <div><p className="text-xs text-muted-foreground">{t[project.siteStatus]}</p><ProjectLinks project={project} locale={locale}/></div>

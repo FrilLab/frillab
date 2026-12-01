@@ -97,3 +97,21 @@ test("service destinations and public repository links are separately prerendere
   assert.ok(read("dist/index.html").includes("Website planned"));
   assert.ok(read("dist/ko.html").includes("웹사이트 준비 중"));
 });
+
+test("both locales prerender a static hero, version and support footer", () => {
+  const pkg=JSON.parse(read("package.json"));
+  const lock=JSON.parse(read("package-lock.json"));
+  assert.equal(lock.packages[""].dependencies.gsap,pkg.dependencies.gsap);
+  assert.equal(lock.packages["node_modules/gsap"].version,pkg.dependencies.gsap);
+  for (const path of ["dist/index.html","dist/ko.html"]) {
+    const html=read(path);
+    for(const value of ['aria-label="Free. Frictionless. Lab."','data-hero-primary','data-hero-secondary','data-scroll-reveal','data-site-version','mailto:support@frillab.com','https://github.com/FrilLab/frillab/releases','data-slot="button"']) assert.ok(html.includes(value),value);
+    assert.match(html, new RegExp("v"+pkg.version.replaceAll(".","\\.")));
+    assert.ok(!html.includes('style="opacity:0'));
+  }
+  assert.ok(read("dist/index.html").includes("An independent software lab."));
+  assert.ok(read("dist/ko.html").includes("독립적인 소프트웨어 연구소."));
+  const button=read("src/components/ui/button.tsx");
+  assert.ok(button.includes("export function Button"));
+  assert.ok(button.includes("export const buttonVariants"));
+});
