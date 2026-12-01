@@ -284,7 +284,7 @@ test('brand accents stay on text and arrows rather than row fills', () => {
   );
   assert.match(
     css,
-    /\.project-link:hover, \.project-link:focus-visible\s*\{\s*color: var\(--brand-arrow\)/,
+    /\.project-link:hover,\s*\.project-link:focus-visible\s*\{\s*color:\s*var\(--brand-arrow\)/,
   );
 });
 
