@@ -123,9 +123,9 @@ test("ecosystem selection spans the row and footer is minimal", () => {
     assert.match(html, /<li[^>]*data-active="true"[^>]*>/);
     assert.match(html, /<button[^>]*aria-pressed="true"[^>]*aria-controls="workflow-detail"/);
     const footer=html.slice(html.indexOf("<footer"),html.indexOf("</footer>"));
-    for(const value of ["FrilLab","mailto:support@frillab.com","Version v"+JSON.parse(read("package.json")).version,'href="https://github.com/FrilLab"']) assert.ok(footer.includes(value),value);
-    for(const value of ["Build. Experiment. Evolve.","Release history","릴리스 기록","Website source","웹사이트 소스","/frillab/releases"]) assert.ok(!footer.includes(value),value);
-    assert.equal((footer.match(/<a\s/g)||[]).length,2);
+    for(const value of ["FrilLab","mailto:support@frillab.com","Version v"+JSON.parse(read("package.json")).version]) assert.ok(footer.includes(value),value);
+    for(const value of ["Build. Experiment. Evolve.","Release history","릴리스 기록","Website source","웹사이트 소스","/frillab/releases","https://github.com/","GitHub / FrilLab"]) assert.ok(!footer.includes(value),value);
+    assert.equal((footer.match(/<a\s/g)||[]).length,1);
   }
 });
 
