@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import packageInfo from "../package.json";
 import { Hero } from "./components/hero";
+import { SectionMark } from "./components/section-mark";
 import { useSiteMotion } from "./lib/use-site-motion";
 import { copy, links, type Locale } from "./content";
 import { WorkflowExplorer, ProjectGroup, ProjectLinks } from "./components/project-explorer";
@@ -23,9 +24,9 @@ export function App({ locale }: { locale: Locale }) {
     <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-20 focus:bg-background focus:p-4">{t.skip}</a>
     <header className="border-b border-border">
       <div className="shell flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-5">
-        <a href={locale === "ko" ? "/ko" : "/"} className="text-xl font-bold tracking-tight">FrilLab</a>
+        <a href={locale === "ko" ? "/ko" : "/"} className="brand-wordmark text-xl font-bold tracking-tight" aria-label="FrilLab"><span className="brand-fril">Fril</span><span className="brand-lab">Lab</span></a>
         <nav aria-label={locale === "ko" ? "주 메뉴" : "Main navigation"} className="order-3 flex w-full flex-wrap gap-x-5 gap-y-3 text-sm text-muted-foreground lg:order-none lg:w-auto">
-          {nav.map(([id,label]) => <a key={id} href={"#"+id} className="hover:text-foreground">{label}</a>)}
+          {nav.map(([id,label]) => <a key={id} href={"#"+id} className="brand-link">{label}</a>)}
         </nav>
         <div className="flex items-center gap-4 text-sm">
           <a href={locale === "ko" ? "/" : "/ko"} hrefLang={locale === "ko" ? "en" : "ko"} lang={locale === "ko" ? "en" : "ko"}>{t.lang}</a>
@@ -36,30 +37,30 @@ export function App({ locale }: { locale: Locale }) {
     <main id="main" ref={mainRef} className="shell">
       <Hero locale={locale}/>
       <section id="ecosystem" className="section">
-        <SectionHeading index="01" title={t.ecosystem} intro={s.ecosystemIntro}/>
+        <SectionHeading index="01" mark="ecosystem" title={t.ecosystem} intro={s.ecosystemIntro}/>
         <WorkflowExplorer locale={locale}/>
       </section>
       <section id="copc" className="section">
-        <SectionHeading index="02" title={s.copc} intro={s.copcIntro}/>
+        <SectionHeading index="02" mark="copc" title={s.copc} intro={s.copcIntro}/>
         <ProjectGroup category="spatial" locale={locale}/>
       </section>
       <section id="tools" className="section">
         <span id="open-source" aria-hidden="true" className="block"/>
-        <SectionHeading index="03" title={s.tools} intro={s.toolsIntro}/>
+        <SectionHeading index="03" mark="tools" title={s.tools} intro={s.toolsIntro}/>
         <ProjectGroup category="tools" locale={locale}/>
       </section>
       <section id="products" className="section">
-        <SectionHeading index="04" title={t.products} intro={t.productIntro}/>
+        <SectionHeading index="04" mark="products" title={t.products} intro={t.productIntro}/>
         <ProjectGroup category="products" locale={locale}/>
       </section>
       <section id="engineering" className="section">
-        <SectionHeading index="05" title={t.engineering} intro={t.engineeringIntro}/>
+        <SectionHeading index="05" mark="engineering" title={t.engineering} intro={t.engineeringIntro}/>
         <p data-scroll-reveal className="max-w-3xl text-2xl leading-snug tracking-tight sm:text-3xl">{t.philosophy}</p>
-        <div data-scroll-reveal className="mt-8 border-y border-border py-5">
+        <div data-scroll-reveal className="mt-5 border-y border-border py-3">
           <h3 className="text-xl font-semibold">{t.standards}</h3>
           <ProjectLinks project={getProject("Engineering-Standard")} locale={locale}/>
         </div>
-        <div className="mt-6 flex flex-wrap gap-x-6 gap-y-4 text-sm">
+        <div className="mt-4 flex flex-wrap gap-x-6 gap-y-3 text-sm">
           {([[links.contributing,t.contributing],[links.security,t.security],[links.support,t.support]]).map(([href,label]) => <TextLink key={href} href={href}>{label}</TextLink>)}
         </div>
       </section>
@@ -75,6 +76,13 @@ export function App({ locale }: { locale: Locale }) {
   </>;
 }
 
-function SectionHeading({ index, title, intro }: { index: string; title: string; intro: string }) {
-  return <div data-scroll-reveal className="mb-9"><p className="mb-3 font-mono text-xs text-muted-foreground">{index}</p><h2 className="text-4xl font-semibold tracking-tight sm:text-5xl">{title}</h2><p className="mt-3 max-w-2xl leading-relaxed text-muted-foreground">{intro}</p></div>;
+function SectionHeading({ index, title, intro, mark }: { index: string; title: string; intro: string; mark: "ecosystem"|"copc"|"tools"|"products"|"engineering" }) {
+  return <div className="section-heading">
+    <div data-scroll-reveal className="min-w-0">
+      <p className="mb-2 font-mono text-xs text-muted-foreground">{index}</p>
+      <h2 className="text-3xl font-semibold tracking-tight sm:text-5xl">{title}</h2>
+      <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">{intro}</p>
+    </div>
+    <SectionMark kind={mark}/>
+  </div>;
 }

@@ -23,3 +23,7 @@ Interactive design is a requirement, not ornament. The ecosystem explorer update
 ## Motion and footer
 
 GSAP and ScrollTrigger are the sole JavaScript motion runtime. The hero exchanges the original brand headline with Build. Experiment. Evolve. as the visitor scrolls; the accessible headline stays stable. Section headings and project rows use short, one-time entrance transitions. Keep native scrolling, no autoplay or pinning, neutral colors, and all content readable without animation. Respect prefers-reduced-motion and avoid layout shifts. The footer contains only FrilLab, support@frillab.com, the current build version from package.json, and the organization GitHub link.
+
+## Brand stage and section marks
+
+Fril = `#1186CE`; Lab = `#FFCD49`. Use these exact identity colors for the text wordmark and restrained interactive accents. Use accessible darker blue for small text on light surfaces, and dark ink on yellow selection. The hero is centrally aligned with large typography and a substantial reversible scroll exchange; no scroll hijacking or autoplay. Compact section spacing and project rows prioritize information density. Each section has a small local vector mark related to its purpose (network, point cloud, code, windows, gear); marks are decorative and never obstruct links. They can be replaced by reviewed local assets later. Keep the existing four-item footer and project link policy.
