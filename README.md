@@ -2,8 +2,37 @@
 
 **Free. Frictionless. Lab.**
 
-Official website for FrilLab — Build. Experiment. Evolve.
+Build. Experiment. Evolve.
 
-Production target: https://frillab.com
+The official website for [FrilLab](https://github.com/FrilLab). Production target: https://frillab.com.
 
-A static, backend-free website for the FrilLab ecosystem. See the [organization profile](https://github.com/FrilLab).
+## Stack
+
+React 19, TypeScript, Vite, Tailwind CSS 4, shadcn/ui (New York, neutral), Node.js 24, npm, Cloudflare Workers Static Assets.
+
+No runtime server, database, authentication, tracking SDK or application secrets. English and Korean pages are prerendered at build time and hydrated in the browser.
+
+## Development
+
+```sh
+npm ci
+npm run dev
+npm run check
+npm run preview
+```
+
+Use `npm run check` before submitting a pull request. It runs lint, type checking, the static build and output tests.
+
+## Deployment
+
+See [deployment](docs/DEPLOYMENT.md). The production domain is a target, not a claim that deployment is already active.
+
+## Documentation
+
+- [Design principles](DESIGN.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Deployment](docs/DEPLOYMENT.md)
+- [Contribution policy](https://github.com/FrilLab/.github/blob/main/CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+
+The website source repository is private; no open-source license is implied. Linked projects have independent licenses.
