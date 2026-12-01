@@ -1,4 +1,7 @@
-import { Button } from "./components/ui/button";
+import { useRef } from "react";
+import packageInfo from "../package.json";
+import { Hero } from "./components/hero";
+import { useSiteMotion } from "./lib/use-site-motion";
 import { copy, links, type Locale } from "./content";
 import { WorkflowExplorer, ProjectGroup, ProjectLinks } from "./components/project-explorer";
 import { getProject, sectionCopy } from "./projects";
@@ -11,6 +14,8 @@ function TextLink({href,children}: {href:string;children:React.ReactNode}) {
 }
 
 export function App({ locale }: { locale: Locale }) {
+  const mainRef = useRef<HTMLElement>(null);
+  useSiteMotion(mainRef);
   const t = copy[locale];
   const s = sectionCopy[locale];
   const nav = [["ecosystem",t.ecosystem],["copc",s.copc],["tools",s.tools],["products",t.products],["engineering",t.engineering]];
@@ -28,13 +33,8 @@ export function App({ locale }: { locale: Locale }) {
         </div>
       </div>
     </header>
-    <main id="main" className="shell">
-      <section className="border-b border-border py-16 sm:py-24 lg:py-28">
-        <p className="mb-6 text-xs font-semibold tracking-[0.18em] text-muted-foreground uppercase">Build. Experiment. Evolve.</p>
-        <h1 className="max-w-5xl text-[clamp(3rem,9vw,7.5rem)] font-semibold leading-[0.98] tracking-[-0.065em]">Free. Frictionless.<br/>Lab.</h1>
-        <p className="mt-8 max-w-2xl text-lg leading-relaxed text-muted-foreground sm:text-xl">{t.hero}</p>
-        <Button asChild className="mt-8"><a href="#ecosystem">{t.browse}</a></Button>
-      </section>
+    <main id="main" ref={mainRef} className="shell">
+      <Hero locale={locale}/>
       <section id="ecosystem" className="section">
         <SectionHeading index="01" title={t.ecosystem} intro={s.ecosystemIntro}/>
         <WorkflowExplorer locale={locale}/>
@@ -54,8 +54,8 @@ export function App({ locale }: { locale: Locale }) {
       </section>
       <section id="engineering" className="section">
         <SectionHeading index="05" title={t.engineering} intro={t.engineeringIntro}/>
-        <p className="max-w-3xl text-2xl leading-snug tracking-tight sm:text-3xl">{t.philosophy}</p>
-        <div className="mt-8 border-y border-border py-5">
+        <p data-scroll-reveal className="max-w-3xl text-2xl leading-snug tracking-tight sm:text-3xl">{t.philosophy}</p>
+        <div data-scroll-reveal className="mt-8 border-y border-border py-5">
           <h3 className="text-xl font-semibold">{t.standards}</h3>
           <ProjectLinks project={getProject("Engineering-Standard")} locale={locale}/>
         </div>
@@ -65,11 +65,16 @@ export function App({ locale }: { locale: Locale }) {
       </section>
     </main>
     <footer className="border-t border-border">
-      <div className="shell flex flex-wrap justify-between gap-4 py-8 text-sm text-muted-foreground"><span>FrilLab — Build. Experiment. Evolve.</span><div className="flex flex-wrap gap-4"><a href={links.github}>GitHub / FrilLab</a><a href={links.github+"/frillab"}>{locale==="ko"?"웹사이트 소스":"Website source"}</a></div></div>
+      <div className="shell flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-6 text-sm text-muted-foreground">
+        <span className="font-medium text-foreground">FrilLab</span>
+        <a href="mailto:support@frillab.com" className="hover:text-foreground">support@frillab.com</a>
+        <span data-site-version className="font-mono text-xs">{"Version v"+packageInfo.version}</span>
+        <a href={links.github} className="hover:text-foreground">GitHub / FrilLab</a>
+      </div>
     </footer>
   </>;
 }
 
 function SectionHeading({ index, title, intro }: { index: string; title: string; intro: string }) {
-  return <div className="mb-9"><p className="mb-3 font-mono text-xs text-muted-foreground">{index}</p><h2 className="text-4xl font-semibold tracking-tight sm:text-5xl">{title}</h2><p className="mt-3 max-w-2xl leading-relaxed text-muted-foreground">{intro}</p></div>;
+  return <div data-scroll-reveal className="mb-9"><p className="mb-3 font-mono text-xs text-muted-foreground">{index}</p><h2 className="text-4xl font-semibold tracking-tight sm:text-5xl">{title}</h2><p className="mt-3 max-w-2xl leading-relaxed text-muted-foreground">{intro}</p></div>;
 }

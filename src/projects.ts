@@ -7,14 +7,13 @@ export type Project = {
   name: string;
   category: Category;
   description: Localized;
-  site: string;
-  siteStatus: "planned" | "configured" | "endpoint";
   repository?: string;
-};
+} & ({ site: string; siteStatus: "planned" | "configured" | "endpoint" } | { site?: never; siteStatus?: never });
 const github = "https://github.com/FrilLab/";
 const site = (subdomain: string) => "https://" + subdomain + ".frillab.com";
-function project(id:string,name:string,subdomain:string,category:Category,en:string,ko:string,siteStatus:Project["siteStatus"]="planned"):Project {
-  return {id,name,category,description:{en,ko},site:site(subdomain),siteStatus,repository:github+id};
+function project(id:string,name:string,subdomain:string|null,category:Category,en:string,ko:string,siteStatus:NonNullable<Project["siteStatus"]>="planned"):Project {
+  const base = {id,name,category,description:{en,ko},repository:github+id};
+  return subdomain === null ? base : {...base,site:site(subdomain),siteStatus};
 }
 // Public disclosure allowlist. Never derive repository URLs for private products.
 export const projects: Project[] = [
@@ -24,17 +23,17 @@ export const projects: Project[] = [
   project("frilregistry","FrilRegistry","registry","ecosystem","Reviewed provider discovery and verification.","검토된 공급자 탐색 및 검증.","endpoint"),
   project("frilremotion","FrilRemotion","remotion","ecosystem","Early-stage motion and video source library.","초기 개발 단계의 모션 및 영상 소스 라이브러리."),
   {id:"frilstudio",name:"FrilStudio",category:"products",description:{en:"Digital invitations and interactive event experiences.",ko:"디지털 초대장과 인터랙티브 행사 경험."},site:site("studio"),siteStatus:"configured"},
-  project("frillens","FrilLens","lens","tools","Frontend rendering resource inspector scaffold; capture is planned.","프론트엔드 렌더링 리소스 검사 도구의 초기 구현. 캡처 기능은 계획 중."),
-  project("frilsub","FrilSub","sub","tools","Detect, extract and edit web video subtitles locally.","웹 영상 자막을 로컬에서 탐색·추출·편집."),
-  project("frilvault","FrilVault","vault","tools","Local-first workspace knowledge and source-anchored notes.","로컬 우선 작업공간 지식 관리 및 소스 위치 기반 노트."),
-  project("dustfril","DustFril","dust","tools","Development artifact analysis and cleanup; macOS distribution is under construction.","개발 산출물 분석 및 정리. macOS 배포 준비 중."),
-  project("frilume","Frilume","ume","tools","Responsive Tistory blog skin.","반응형 티스토리 블로그 스킨."),
-  project("frilday","FrilDay","day","products","Timer-first time planning and review.","타이머 중심의 시간 계획 및 회고."),
-  project("sisyphus","Sisyphus Academy","sisyphus","products","Personal knowledge capture and structured enrichment.","개인 지식 수집 및 구조화."),
-  project("copc-adapter","COPC Adapter","copc-adapter","spatial","Stream and visualize COPC point clouds.","COPC 포인트 클라우드 스트리밍 및 시각화."),
-  project("copc-tiles","COPC Tiles","copc-tiles","spatial","Create standard 3D Tiles content from COPC sources.","COPC 소스로 표준 3D Tiles 콘텐츠 생성."),
-  project("copc-tiles-validate","COPC Tiles Validate","copc-tiles-validate","spatial","Structural validation of local 3D Tiles assets.","로컬 3D Tiles 에셋 구조 검증."),
-  project("Engineering-Standard","Engineering Standard","docs","engineering","Shared development and engineering conventions.","공통 개발 및 엔지니어링 표준."),
+  project("frillens","FrilLens",null,"tools","Frontend rendering resource inspector scaffold; capture is planned.","프론트엔드 렌더링 리소스 검사 도구의 초기 구현. 캡처 기능은 계획 중."),
+  project("frilsub","FrilSub",null,"tools","Detect, extract and edit web video subtitles locally.","웹 영상 자막을 로컬에서 탐색·추출·편집."),
+  project("frilvault","FrilVault",null,"tools","Local-first workspace knowledge and source-anchored notes.","로컬 우선 작업공간 지식 관리 및 소스 위치 기반 노트."),
+  project("dustfril","DustFril",null,"tools","Development artifact analysis and cleanup; macOS distribution is under construction.","개발 산출물 분석 및 정리. macOS 배포 준비 중."),
+  project("frilume","Frilume",null,"tools","Responsive Tistory blog skin.","반응형 티스토리 블로그 스킨."),
+  project("frilday","FrilDay",null,"products","Timer-first time planning and review.","타이머 중심의 시간 계획 및 회고."),
+  project("sisyphus","Sisyphus Academy",null,"products","Personal knowledge capture and structured enrichment.","개인 지식 수집 및 구조화."),
+  project("copc-adapter","COPC Adapter",null,"spatial","Stream and visualize COPC point clouds.","COPC 포인트 클라우드 스트리밍 및 시각화."),
+  project("copc-tiles","COPC Tiles",null,"spatial","Create standard 3D Tiles content from COPC sources.","COPC 소스로 표준 3D Tiles 콘텐츠 생성."),
+  project("copc-tiles-validate","COPC Tiles Validate",null,"spatial","Structural validation of local 3D Tiles assets.","로컬 3D Tiles 에셋 구조 검증."),
+  project("Engineering-Standard","Engineering Standard",null,"engineering","Shared development and engineering conventions.","공통 개발 및 엔지니어링 표준."),
 ];
 export function getProject(id:string):Project {
   const project=projects.find(p=>p.id===id);
