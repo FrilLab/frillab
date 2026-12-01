@@ -25,7 +25,7 @@ curl -I https://frillab.com/this-page-does-not-exist
 curl -fsS https://frillab.com/sitemap.xml
 ```
 
-Expected: 200, 200, 302 to Studio, 302 to GitHub, 404, valid sitemap. Inspect the Strict-Transport-Security, Content-Security-Policy, keyboard focus, mobile layout and both system color schemes. Confirm destination links work, including Studio. Roll back via Cloudflare deployment history if needed.
+Expected: 200, 200, 404 (Studio is not yet linked), 302 to GitHub, 404, valid sitemap. Inspect the Strict-Transport-Security, Content-Security-Policy, keyboard focus, mobile layout and both system color schemes. Confirm public GitHub destination links work; add Studio and other service websites only after their public deployment is verified. Roll back via Cloudflare deployment history if needed.
 
 GitHub Actions validates only; it has no Cloudflare token or production deployment permissions. The Cloudflare account connection, initial deploy, DNS and public endpoint checks must be completed by an authorized operator.
 

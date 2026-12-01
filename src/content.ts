@@ -2,7 +2,6 @@ export type Locale = 'en' | 'ko';
 const github = 'https://github.com/FrilLab';
 export const links = {
   github,
-  studio: 'https://studio.frillab.com',
   standards: github + '/Engineering-Standard',
   contributing: github + '/.github/blob/main/CONTRIBUTING.md',
   security: github + '/.github/blob/main/SECURITY.md',
@@ -21,8 +20,6 @@ export const copy = {
     hero: 'An independent software lab.',
     browse: 'Explore the ecosystem',
     productIntro: 'Software built for people.',
-    studio: 'Digital invitations and interactive event experiences.',
-    visit: 'Visit FrilStudio',
     ecosystemIntro:
       'Reusable resources, connected through shared tools and distribution.',
     openIntro: 'Explore our public development projects.',
@@ -49,8 +46,6 @@ export const copy = {
     hero: '독립적인 소프트웨어 연구소.',
     browse: '생태계 살펴보기',
     productIntro: '사람을 위한 소프트웨어.',
-    studio: '디지털 초대장과 인터랙티브 행사 경험.',
-    visit: 'FrilStudio 방문',
     ecosystemIntro: '공통 도구와 배포 체계로 연결되는 재사용 리소스.',
     openIntro: '공개 개발 프로젝트를 살펴보세요.',
     philosophy:
