@@ -1,0 +1,345 @@
+:root {
+  color-scheme: light dark;
+
+  --brand-fril: #1186ce;
+  --brand-lab: #ffcd49;
+  --brand-fril-display: #1677b8;
+  --brand-lab-display: #eab308;
+
+  --background: #fafafa;
+  --foreground: #171717;
+  --muted: #575757;
+  --border: #d4d4d4;
+  --error-number: #e5e5e5;
+  --accent: #8a6400;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #151515;
+    --foreground: #f5f5f5;
+    --muted: #b6b6b6;
+    --border: #414141;
+    --error-number: #252525;
+    --accent: var(--brand-lab);
+    --brand-fril-display: var(--brand-fril);
+    --brand-lab-display: var(--brand-lab);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100svh;
+
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+
+  background: var(--background);
+  color: var(--foreground);
+
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+  transition: color 220ms ease;
+}
+
+a:focus-visible {
+  outline: 2px solid var(--brand-fril);
+  outline-offset: 6px;
+}
+
+a:hover,
+a:focus-visible {
+  color: var(--accent);
+}
+
+/* Header */
+
+.header {
+  width: min(100% - 3rem, 72rem);
+  margin-inline: auto;
+  padding-block: 1.5rem;
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  font-size: 1.25rem;
+  font-weight: 750;
+  letter-spacing: -0.06em;
+}
+
+.brand-fril {
+  color: var(--brand-fril-display);
+}
+
+.brand-lab {
+  color: var(--brand-lab-display);
+}
+
+.error-label {
+  font-family: monospace;
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+/* Main */
+
+.main {
+  display: grid;
+  place-items: center;
+
+  padding: 2rem 1.5rem 4rem;
+  overflow: hidden;
+}
+
+.error-content {
+  width: min(100%, 56rem);
+  text-align: center;
+}
+
+/* Character and typography */
+
+.visual {
+  position: relative;
+
+  display: grid;
+  place-items: center;
+
+  isolation: isolate;
+  width: 100%;
+  min-height: clamp(220px, 36vw, 380px);
+}
+
+.error-number {
+  position: absolute;
+  z-index: -1;
+
+  font-size: clamp(9rem, 30vw, 25rem);
+  font-weight: 850;
+  line-height: 0.9;
+  letter-spacing: -0.09em;
+
+  color: var(--error-number);
+
+  user-select: none;
+  pointer-events: none;
+
+  transition: color 400ms ease;
+}
+
+.mascot {
+  display: block;
+  width: min(100%, 340px);
+
+  transition: transform 400ms ease;
+}
+
+.mascot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+
+.visual:hover .mascot {
+  transform: translateY(-16px) scale(1.06);
+}
+
+.visual:hover .error-number {
+  color: color-mix(in srgb, var(--brand-fril) 20%, var(--background));
+}
+
+/* Message */
+
+h1 {
+  margin: 1rem 0;
+
+  font-size: clamp(2.8rem, 7vw, 5.5rem);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.07em;
+}
+
+h1 span {
+  transition: color 250ms ease;
+}
+
+h1:hover span {
+  color: var(--accent);
+}
+
+.description {
+  margin: 1.25rem auto 0;
+
+  max-width: 32rem;
+  font-size: 0.95rem;
+  line-height: 1.8;
+
+  color: var(--muted);
+}
+
+/* Navigation */
+
+.navigation {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+
+  gap: 1.25rem;
+  margin-top: 2rem;
+}
+
+.home-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+
+  min-height: 48px;
+  padding: 0.75rem 1.5rem;
+
+  border: 1px solid var(--border);
+  border-radius: 4px;
+
+  font-size: 0.875rem;
+  font-weight: 550;
+
+  transition:
+    color 220ms ease,
+    border-color 220ms ease;
+}
+
+.home-link svg {
+  color: var(--accent);
+  transition: transform 250ms ease;
+}
+
+.home-link:hover,
+.home-link:focus-visible {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.home-link:hover svg {
+  transform: translateX(-6px);
+}
+
+
+/* Footer */
+
+.footer {
+  width: min(100% - 3rem, 72rem);
+  margin-inline: auto;
+  padding-block: 1.5rem;
+
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.75rem;
+
+  border-top: 1px solid var(--border);
+
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+/* Entrance animation */
+
+@media (prefers-reduced-motion: no-preference) {
+  .error-content {
+    animation: enter 850ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  @keyframes enter {
+    from {
+      opacity: 0;
+      transform: translateY(50px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+
+/* Mobile */
+
+@media (max-width: 540px) {
+  .main {
+    padding-inline: 1.25rem;
+  }
+
+  .mascot {
+    width: min(70%, 260px);
+  }
+
+  .description br {
+    display: none;
+  }
+
+  .footer {
+    flex-direction: column;
+    align-items: center;
+  }
+}
+
+/* Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+
+  .mascot,
+  .animation-toggle {
+    display: none;
+  }
+}
+
+/* A GIF has no native pause API. Let the visitor hide its motion without JS. */
+.visual-wrap {
+  position: relative;
+}
+.animation-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  font-size: 0.75rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+.animation-toggle input {
+  accent-color: var(--accent);
+}
+.visual-wrap:has(input:checked) .mascot {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animation-toggle {
+    display: none;
+  }
+}
