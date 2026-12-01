@@ -128,3 +128,25 @@ test("ecosystem selection spans the row and footer is minimal", () => {
     assert.equal((footer.match(/<a\s/g)||[]).length,2);
   }
 });
+
+test("brand stage and compact visual marks are prerendered", () => {
+  const css=read("src/styles.css");
+  assert.ok(css.includes("--brand-fril: #1186CE"));
+  assert.ok(css.includes("--brand-lab: #FFCD49"));
+  for(const path of ["dist/index.html","dist/ko.html"]){
+    const html=read(path);
+    assert.ok(html.includes('class="hero-stage"'));
+    assert.ok(html.includes('class="brand-fril">Fril</span>'));
+    assert.ok(html.includes('class="brand-lab">Lab</span>'));
+    assert.equal((html.match(/class="section-mark"/g)||[]).length,5);
+    assert.ok(html.includes('class="gear-mark"'));
+  }
+});
+
+test("brand accents stay on text and arrows rather than row fills", () => {
+  const css=read("src/styles.css");
+  assert.doesNotMatch(css,/background(?:-color)?:\s*var\(--brand-(?:fril|lab)\)/);
+  assert.match(css,/\.workflow-row\[data-active="true"\]\s*\{\s*background: var\(--muted\)/);
+  assert.match(css,/\.workflow-row\[data-active="true"\] \.workflow-number/);
+  assert.match(css,/\.project-link:focus-visible svg\s*\{\s*color: var\(--brand-arrow\)/);
+});
