@@ -34,5 +34,6 @@ See [deployment](docs/DEPLOYMENT.md). The production domain is a target, not a c
 - [Deployment](docs/DEPLOYMENT.md)
 - [Contribution policy](https://github.com/FrilLab/.github/blob/main/CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
+- [Security operations and repository settings](docs/SECURITY.md)
 
-The website source repository is private; no open-source license is implied. Linked projects have independent licenses.
+The website source is publicly visible; no open-source license is implied for the website's original code. Linked projects have independent licenses.

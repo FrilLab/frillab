@@ -6,3 +6,9 @@ dist/
 .dev.vars*
 *.local
 .DS_Store
+
+*.pem
+*.key
+*.p12
+*.pfx
+.npmrc.local

@@ -15,7 +15,8 @@
     "test": "node --test tests/site.test.mjs",
     "check": "npm run lint && npm run typecheck && npm run build && npm test",
     "deploy": "wrangler deploy",
-    "deploy:dry-run": "wrangler deploy --dry-run"
+    "deploy:dry-run": "wrangler deploy --dry-run",
+    "audit:security": "npm audit --audit-level=high"
   },
   "dependencies": {
     "react": "19.3.0",
@@ -39,7 +40,12 @@
     "typescript-eslint": "8.71.1",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.13.0",
-    "wrangler": "4.166.0",
+    "wrangler": "4.168.0",
     "tsx": "4.23.15"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "fsevents@2.3.3": true,
+    "workerd@1.20261123.1": true
   }
 }

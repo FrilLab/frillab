@@ -14,4 +14,4 @@ Browser → Cloudflare edge → static assets in dist/
 
 Add a project only when public disclosure is approved and its destination verified. Keep private implementation and credentials out of the static bundle. For interactive features, prefer native HTML or small React components; add new dependencies only when justified.
 
-The initial lockfile is a subset derived from FrilStudio's checked-in npm lockfile, with direct versions pinned. Verify npm ci in CI and regenerate with npm install if npm's dependency resolver reports a mismatch.
+Direct dependencies are pinned. The initial lockfile was derived from the FrilStudio lockfile; the Wrangler dependency graph was subsequently aligned with FrilRegistry's checked-in lockfile. CI must verify npm ci; if the resolver still rejects the reconstructed lockfile, regenerate it with npm install under Node 24, inspect the diff, and commit it before merging. Do not bypass npm ci.

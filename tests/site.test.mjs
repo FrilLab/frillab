@@ -34,3 +34,27 @@ test("security headers, sitemap and real 404 are included", () => {
   assert.equal(config.main,undefined);
   assert.equal(config.assets.not_found_handling,"404-page");
 });
+
+test("static delivery preserves defense-in-depth headers and no runtime Worker", () => {
+  const headers = read("dist/_headers");
+  for (const expected of [
+    "Strict-Transport-Security: max-age=31536000",
+    "X-Content-Type-Options: nosniff",
+    "X-Frame-Options: DENY",
+    "Referrer-Policy: strict-origin-when-cross-origin",
+    "script-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'none'",
+    "worker-src 'none'",
+    "frame-ancestors 'none'",
+  ]) assert.ok(headers.includes(expected), expected);
+  assert.ok(!headers.includes("'unsafe-inline'"));
+  assert.ok(!headers.includes("'unsafe-eval'"));
+  const config = JSON.parse(read("wrangler.jsonc"));
+  assert.equal(config.workers_dev, false);
+  assert.equal(config.preview_urls, false);
+  assert.deepEqual(config.routes, [{pattern:"frillab.com",custom_domain:true}]);
+  assert.equal(config.main, undefined);
+  assert.equal(config.assets.directory, "./dist");
+});
