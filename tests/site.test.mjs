@@ -142,3 +142,11 @@ test("brand stage and compact visual marks are prerendered", () => {
     assert.ok(html.includes('class="gear-mark"'));
   }
 });
+
+test("brand accents stay on text and arrows rather than row fills", () => {
+  const css=read("src/styles.css");
+  assert.doesNotMatch(css,/background(?:-color)?:\s*var\(--brand-(?:fril|lab)\)/);
+  assert.match(css,/\.workflow-row\[data-active="true"\]\s*\{\s*background: var\(--muted\)/);
+  assert.match(css,/\.workflow-row\[data-active="true"\] \.workflow-number/);
+  assert.match(css,/\.project-link:focus-visible svg\s*\{\s*color: var\(--brand-arrow\)/);
+});

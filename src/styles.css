@@ -5,7 +5,7 @@
   --brand-fril: #1186CE;
   --brand-lab: #FFCD49;
   --brand-link: #08649D;
-  --brand-hover-bg: #EAF4FA;
+  --brand-arrow: #8A6400;
   --background: #fafafa;
   --foreground: #171717;
   --muted: #ededed;
@@ -18,8 +18,8 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --brand-link: #FFCD49;
-    --brand-hover-bg: #172735;
+    --brand-link: var(--brand-fril);
+    --brand-arrow: var(--brand-lab);
     --background: #151515;
     --foreground: #f5f5f5;
     --muted: #252525;
@@ -97,33 +97,38 @@
 .hero-word { display: inline-block; max-width: 100%; transition: color .28s ease, background-color .28s ease; }
 .hero-alternate { opacity: 0; visibility: hidden; }
 .hero-cta { transition: color .2s ease, background-color .2s ease, border-color .2s ease; }
-.hero-cta:hover, .hero-cta:focus-visible { background: var(--brand-lab); border-color: var(--brand-lab); color: #171717; }
+.hero-cta:hover, .hero-cta:focus-visible { background: var(--muted); border-color: var(--border); color: var(--brand-link); }
+.hero-cta svg { transition: color .22s ease, transform .22s ease; }
+.hero-cta:hover svg, .hero-cta:focus-visible svg { color: var(--brand-arrow); transform: translateY(3px); }
 .hero-word-fril:hover { color: var(--brand-fril); }
 .hero-word-lab:hover { color: var(--brand-lab); }
 @media (prefers-color-scheme: light) {
   .hero-word-fril:hover { color: var(--brand-link); }
-  .hero-word-lab:hover { background-color: var(--brand-lab); color: #171717; }
+  .hero-word-lab:hover { color: var(--brand-arrow); }
 }
 .section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
 .section-mark { flex: 0 0 auto; width: clamp(4.5rem, 13vw, 9rem); height: auto; color: var(--muted-foreground); overflow: visible; }
 .section-mark .mark-accent { color: var(--brand-fril); }
 .section-heading:hover .mark-accent { color: var(--brand-lab); }
-.project-row, .workflow-row { transition: background-color .23s ease, color .23s ease; }
-.project-row::before, .workflow-row::before {
-  content: ""; position: absolute; inset-block: 0; left: 0; width: 3px;
-  background: var(--brand-fril); transform: scaleY(0); transform-origin: center;
-  transition: transform .26s ease; pointer-events: none;
-}
-.project-row:hover, .project-row:focus-within, .workflow-row:hover, .workflow-row:focus-within { background: var(--brand-hover-bg); }
-.project-row:hover::before, .project-row:focus-within::before, .workflow-row:hover::before, .workflow-row:focus-within::before, .workflow-row[data-active="true"]::before { transform: scaleY(1); }
-.workflow-row[data-active="true"] { background: var(--brand-lab); color: #171717; }
-.workflow-row[data-active="true"]::before { background: var(--brand-fril); }
-.project-link:hover, .project-link:focus-visible { color: var(--brand-link); }
-.workflow-row[data-active="true"] .project-link:hover, .workflow-row[data-active="true"] .project-link:focus-visible { color: #075483; }
-.project-link svg { transition: transform .22s ease; }
+/* Keep surfaces neutral. Brand accents communicate state, not fill. */
+.project-row, .workflow-row { transition: background-color .23s ease; }
+.project-row:hover, .project-row:focus-within,
+.workflow-row:hover, .workflow-row:focus-within,
+.workflow-row[data-active="true"] { background: var(--muted); }
+.project-name, .workflow-number { transition: color .23s ease; }
+.workflow-row[data-active="true"] .project-name,
+.workflow-row[data-active="true"] .workflow-number,
+.workflow-row:hover .project-name, .workflow-row:hover .workflow-number,
+.workflow-row:focus-within .project-name, .workflow-row:focus-within .workflow-number,
+.project-row:hover .project-name, .project-row:focus-within .project-name { color: var(--brand-link); }
+.workflow-row[data-active="true"] .workflow-number { opacity: 1; }
+.project-link { color: inherit; }
+.project-link svg { transition: color .22s ease, transform .22s ease; }
+.workflow-row[data-active="true"] .project-link svg,
+.workflow-row:hover .project-link svg, .workflow-row:focus-within .project-link svg,
+.project-row:hover .project-link svg, .project-row:focus-within .project-link svg,
+.project-link:hover svg, .project-link:focus-visible svg { color: var(--brand-arrow); }
 .project-link:hover svg, .project-link:focus-visible svg { transform: translate(3px,-3px); }
-.project-name { transition: padding-left .25s ease; }
-.project-row:hover .project-name, .project-row:focus-within .project-name { padding-left: 8px; }
 @media (max-width: 540px) {
   .hero-stage { min-height: calc(80svh - 4rem); padding-block: 2rem; }
   .hero-heading { font-size: clamp(2.45rem, 10.2vw, 3.75rem); line-height: 1.07; }

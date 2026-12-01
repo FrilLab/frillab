@@ -25,7 +25,7 @@ export function WorkflowExplorer({locale}:{locale:Locale}) {
       <ul aria-label={s.workflow} className="divide-y divide-border">
         {ecosystem.map((project,i)=><li key={project.id} data-scroll-reveal data-active={active===project.id} className="workflow-row relative isolate flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-1.5 transition-colors">
           <Button type="button" variant="ghost" aria-pressed={active===project.id} aria-controls="workflow-detail" onClick={()=>setActive(project.id)} className="workflow-step h-auto justify-start gap-3 rounded-none bg-transparent px-0 py-3 text-left text-inherit hover:bg-transparent after:absolute after:inset-0 after:z-0 after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-[-3px]">
-            <span className="font-mono text-xs opacity-70">0{i+1}</span><span className="font-semibold">{project.name}</span>
+            <span className="workflow-number font-mono text-xs opacity-70">0{i+1}</span><span className="project-name font-semibold">{project.name}</span>
           </Button>
           <ProjectLinks project={project} locale={locale}/>
         </li>)}
