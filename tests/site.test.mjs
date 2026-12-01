@@ -126,6 +126,9 @@ test("ecosystem selection spans the row and footer is minimal", () => {
     for(const value of ["FrilLab","mailto:support@frillab.com","Version v"+JSON.parse(read("package.json")).version]) assert.ok(footer.includes(value),value);
     for(const value of ["Build. Experiment. Evolve.","Release history","릴리스 기록","Website source","웹사이트 소스","/frillab/releases","https://github.com/","GitHub / FrilLab"]) assert.ok(!footer.includes(value),value);
     assert.equal((footer.match(/<a\s/g)||[]).length,1);
+    assert.ok(footer.includes('class="brand-fril">Fril</span>'));
+    assert.ok(footer.includes('class="brand-lab">Lab</span>'));
+    assert.ok(footer.includes('href="mailto:support@frillab.com" class="project-link"'));
   }
 });
 
@@ -149,4 +152,5 @@ test("brand accents stay on text and arrows rather than row fills", () => {
   assert.match(css,/\.workflow-row\[data-active="true"\]\s*\{\s*background: var\(--muted\)/);
   assert.match(css,/\.workflow-row\[data-active="true"\] \.workflow-number/);
   assert.match(css,/\.project-link:focus-visible svg\s*\{\s*color: var\(--brand-arrow\)/);
+  assert.match(css,/\.project-link:hover, \.project-link:focus-visible\s*\{\s*color: var\(--brand-arrow\)/);
 });
