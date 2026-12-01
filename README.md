@@ -8,7 +8,7 @@ The official website for [FrilLab](https://github.com/FrilLab). Production targe
 
 ## Stack
 
-React 19, TypeScript 7, Biome, Vite, Tailwind CSS 4, shadcn/ui (New York, neutral), Node.js 24, npm, Cloudflare Workers Static Assets.
+React 19, TypeScript 7, Oxlint, Vite, Tailwind CSS 4, shadcn/ui (New York, neutral), Node.js 24, npm, Cloudflare Workers Static Assets.
 
 No runtime server, database, authentication, tracking SDK or application secrets. English and Korean pages are prerendered at build time and hydrated in the browser.
 
@@ -21,7 +21,7 @@ npm run check
 npm run preview
 ```
 
-Use `npm run check` before submitting a pull request. It runs Biome lint (including React Hooks checks), TypeScript 7 type checking, the static build and output tests. Formatting is not enforced by lint; the migration retains focused correctness checks rather than reformatting the codebase.
+Use `npm run check` before submitting a pull request. It runs Oxlint lint (including React Hooks checks), TypeScript 7 type checking, the static build and output tests. Formatting is separate from lint. Type checking remains mandatory; type-aware linting can be evaluated separately.
 
 ## Deployment
 
