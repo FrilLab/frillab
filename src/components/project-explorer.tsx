@@ -31,35 +31,20 @@ export function ProjectLinks({
   locale: Locale;
 }) {
   const t = directoryCopy[locale];
+  if (!project.repository) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-      {project.site && (
-        <a
-          href={project.site}
-          aria-label={
-            project.name + ' — ' + t.visit + ' (' + t[project.siteStatus] + ')'
-          }
-          className="project-link relative z-10 inline-flex min-h-11 items-center gap-1.5 break-all text-sm font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current">
-          {new URL(project.site).hostname}
-          <Arrow />
-        </a>
-      )}
-      {project.repository && (
-        <a
-          href={project.repository}
-          aria-label={project.name + ' — ' + t.github}
-          className="project-link relative z-10 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current">
-          {t.github}
-          <Arrow />
-        </a>
-      )}
-    </div>
+    <a
+      href={project.repository}
+      aria-label={project.name + ' — ' + t.github}
+      className="project-link relative z-10 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current">
+      {t.github}
+      <Arrow />
+    </a>
   );
 }
 
 export function WorkflowExplorer({ locale }: { locale: Locale }) {
-  const t = directoryCopy[locale],
-    s = sectionCopy[locale];
+  const s = sectionCopy[locale];
   const ecosystem = projects.filter((p) => p.category === 'ecosystem');
   const [active, setActive] = useState('frilassets');
   const selected = ecosystem.find((p) => p.id === active) ?? ecosystem[0];
@@ -106,11 +91,6 @@ export function WorkflowExplorer({ locale }: { locale: Locale }) {
             <p className="mt-4 leading-relaxed text-muted-foreground">
               {selected.description[locale]}
             </p>
-            {selected.siteStatus && (
-              <p className="mt-4 text-xs text-muted-foreground">
-                {t[selected.siteStatus]}
-              </p>
-            )}
           </div>
         </div>
       </div>
@@ -128,7 +108,6 @@ export function ProjectGroup({
   locale: Locale;
   category: Category;
 }) {
-  const t = directoryCopy[locale];
   const group = projects.filter((p) => p.category === category);
   return (
     <ul className="divide-y divide-border border-y border-border">
@@ -144,11 +123,6 @@ export function ProjectGroup({
             {project.description[locale]}
           </p>
           <div className="md:justify-self-end">
-            {project.siteStatus === 'planned' && (
-              <p className="text-xs text-muted-foreground">
-                {t[project.siteStatus]}
-              </p>
-            )}
             <ProjectLinks project={project} locale={locale} />
           </div>
         </li>

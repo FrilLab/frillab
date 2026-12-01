@@ -63,7 +63,6 @@ test('English and Korean pages contain prerendered content and canonical metadat
     ])
       assert.ok(html.includes('id="' + id + '"'));
     const urls = linkUrls(html);
-    assert.ok(hasUrl(urls, 'https://studio.frillab.com/'));
     assert.ok(hasUrl(urls, 'https://github.com/FrilLab/frilassets'));
   }
 });
@@ -76,9 +75,13 @@ test('redirect destinations are fixed HTTPS URLs on approved hosts', () => {
     paths.add(path);
     const url = new URL(destination);
     assert.equal(url.protocol, 'https:');
-    assert.ok(['github.com', 'studio.frillab.com'].includes(url.hostname));
+    assert.equal(url.hostname, 'github.com');
+    assert.equal(url.username, '');
+    assert.equal(url.password, '');
+    assert.equal(url.port, '');
     assert.equal(status, '302');
   }
+  assert.ok(!paths.has('/studio'));
 });
 test('security headers, sitemap and real 404 are included', () => {
   assert.ok(read('dist/_headers').includes("frame-ancestors 'none'"));
@@ -131,7 +134,7 @@ test('homepage has distinct groups and no resource catalog or install examples',
     ],
     copc: ['COPC Adapter', 'COPC Tiles', 'COPC Tiles Validate'],
     tools: ['FrilLens', 'FrilSub', 'FrilVault', 'DustFril', 'Frilume'],
-    products: ['FrilStudio', 'FrilDay', 'Sisyphus Academy'],
+    products: ['FrilStudio', 'FrilDay'],
   };
   for (const path of ['dist/index.html', 'dist/ko.html']) {
     const html = read(path);
@@ -157,39 +160,18 @@ test('homepage has distinct groups and no resource catalog or install examples',
       'Wedding Journey',
       '--dry-run',
       'registry/public/assets.json',
+      'Sisyphus Academy',
     ])
       assert.ok(!html.includes(removed), removed);
     assert.ok(html.includes('aria-pressed="true"'));
   }
 });
 
-test('service destinations and public repository links are separately prerendered', () => {
+test('only public repository destinations are published', () => {
   for (const path of ['dist/index.html', 'dist/ko.html']) {
     const html = read(path);
     const urls = linkUrls(html);
-    for (const sub of [
-      'assets',
-      'add',
-      'craft',
-      'registry',
-      'remotion',
-      'studio',
-    ])
-      assert.ok(hasUrl(urls, 'https://' + sub + '.frillab.com/'), sub);
-    for (const sub of [
-      'lens',
-      'sub',
-      'vault',
-      'dust',
-      'ume',
-      'day',
-      'sisyphus',
-      'copc-adapter',
-      'copc-tiles',
-      'copc-tiles-validate',
-      'docs',
-    ])
-      assert.ok(!urls.some((url) => url.hostname === sub + '.frillab.com'), sub);
+    assert.ok(!urls.some((url) => isDomain(url.hostname, 'frillab.com') && url.hostname !== 'frillab.com'));
     for (const repo of [
       'frilassets',
       'friladd',
@@ -202,7 +184,6 @@ test('service destinations and public repository links are separately prerendere
       'dustfril',
       'frilume',
       'frilday',
-      'sisyphus',
       'copc-adapter',
       'copc-tiles',
       'copc-tiles-validate',
@@ -214,6 +195,7 @@ test('service destinations and public repository links are separately prerendere
       );
     for (const repo of [
       'frilstudio',
+      'sisyphus',
       'frilingo',
       'taegeuk-defense',
       'Polity',
@@ -221,12 +203,23 @@ test('service destinations and public repository links are separately prerendere
       '.github-private',
     ])
       assert.ok(!urls.some((url) => isOrgRepo(url, repo)), repo);
+    const productsStart = html.indexOf('<section id="products"');
+    const productsEnd = html.indexOf('</section>', productsStart);
+    const productsSection = html.slice(productsStart, productsEnd);
+    const studioRow = productsSection.slice(
+      productsSection.lastIndexOf('<li', productsSection.indexOf('>FrilStudio<')),
+      productsSection.indexOf('</li>', productsSection.indexOf('>FrilStudio<')),
+    );
+    assert.ok(studioRow.includes('>FrilStudio<'));
+    assert.equal(linkUrls(studioRow).length, 0);
     assert.ok(html.includes('id="workflow-detail"'));
     assert.ok(html.includes('aria-controls="workflow-detail"'));
     assert.ok(!urls.some((url) => isDomain(url.hostname, 'frilab.com')));
   }
-  assert.ok(read('dist/index.html').includes('Website planned'));
-  assert.ok(read('dist/ko.html').includes('웹사이트 준비 중'));
+  for (const path of ['dist/index.html', 'dist/ko.html']) {
+    assert.ok(!read(path).includes('Website planned'));
+    assert.ok(!read(path).includes('웹사이트 준비 중'));
+  }
 });
 
 test('both locales prerender a static hero, version and support footer', () => {

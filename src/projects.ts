@@ -13,38 +13,28 @@ export type Project = {
   category: Category;
   description: Localized;
   repository?: string;
-} & (
-  | { site: string; siteStatus: 'planned' | 'configured' | 'endpoint' }
-  | { site?: never; siteStatus?: never }
-);
+};
 const github = 'https://github.com/FrilLab/';
-const site = (subdomain: string) => 'https://' + subdomain + '.frillab.com';
 function project(
   id: string,
   name: string,
-  subdomain: string | null,
   category: Category,
   en: string,
   ko: string,
-  siteStatus: NonNullable<Project['siteStatus']> = 'planned',
 ): Project {
-  const base = {
+  return {
     id,
     name,
     category,
     description: { en, ko },
     repository: github + id,
   };
-  return subdomain === null
-    ? base
-    : { ...base, site: site(subdomain), siteStatus };
 }
 // Public disclosure allowlist. Never derive repository URLs for private products.
 export const projects: Project[] = [
   project(
     'frilassets',
     'FrilAssets',
-    'assets',
     'ecosystem',
     'Reviewed reusable models, images, materials and environments.',
     '검토된 재사용 모델, 이미지, 재질 및 환경 에셋.',
@@ -52,7 +42,6 @@ export const projects: Project[] = [
   project(
     'friladd',
     'FrilAdd',
-    'add',
     'ecosystem',
     'Verified source and asset distribution CLI.',
     '검증된 소스·에셋 배포 명령줄 도구.',
@@ -60,7 +49,6 @@ export const projects: Project[] = [
   project(
     'frilcraft',
     'FrilCraft',
-    'craft',
     'ecosystem',
     'Reusable web components and interactive scenes.',
     '재사용 웹 컴포넌트와 인터랙티브 장면.',
@@ -68,16 +56,13 @@ export const projects: Project[] = [
   project(
     'frilregistry',
     'FrilRegistry',
-    'registry',
     'ecosystem',
     'Reviewed provider discovery and verification.',
     '검토된 공급자 탐색 및 검증.',
-    'endpoint',
   ),
   project(
     'frilremotion',
     'FrilRemotion',
-    'remotion',
     'ecosystem',
     'Early-stage motion and video source library.',
     '초기 개발 단계의 모션 및 영상 소스 라이브러리.',
@@ -90,13 +75,10 @@ export const projects: Project[] = [
       en: 'Digital invitations and interactive event experiences.',
       ko: '디지털 초대장과 인터랙티브 행사 경험.',
     },
-    site: site('studio'),
-    siteStatus: 'configured',
   },
   project(
     'frillens',
     'FrilLens',
-    null,
     'tools',
     'Frontend rendering resource inspector scaffold; capture is planned.',
     '프론트엔드 렌더링 리소스 검사 도구의 초기 구현. 캡처 기능은 계획 중.',
@@ -104,7 +86,6 @@ export const projects: Project[] = [
   project(
     'frilsub',
     'FrilSub',
-    null,
     'tools',
     'Detect, extract and edit web video subtitles locally.',
     '웹 영상 자막을 로컬에서 탐색·추출·편집.',
@@ -112,7 +93,6 @@ export const projects: Project[] = [
   project(
     'frilvault',
     'FrilVault',
-    null,
     'tools',
     'Local-first workspace knowledge and source-anchored notes.',
     '로컬 우선 작업공간 지식 관리 및 소스 위치 기반 노트.',
@@ -120,7 +100,6 @@ export const projects: Project[] = [
   project(
     'dustfril',
     'DustFril',
-    null,
     'tools',
     'Development artifact analysis and cleanup; macOS distribution is under construction.',
     '개발 산출물 분석 및 정리. macOS 배포 준비 중.',
@@ -128,7 +107,6 @@ export const projects: Project[] = [
   project(
     'frilume',
     'Frilume',
-    null,
     'tools',
     'Responsive Tistory blog skin.',
     '반응형 티스토리 블로그 스킨.',
@@ -136,23 +114,13 @@ export const projects: Project[] = [
   project(
     'frilday',
     'FrilDay',
-    null,
     'products',
     'Timer-first time planning and review.',
     '타이머 중심의 시간 계획 및 회고.',
   ),
   project(
-    'sisyphus',
-    'Sisyphus Academy',
-    null,
-    'products',
-    'Personal knowledge capture and structured enrichment.',
-    '개인 지식 수집 및 구조화.',
-  ),
-  project(
     'copc-adapter',
     'COPC Adapter',
-    null,
     'spatial',
     'Stream and visualize COPC point clouds.',
     'COPC 포인트 클라우드 스트리밍 및 시각화.',
@@ -160,7 +128,6 @@ export const projects: Project[] = [
   project(
     'copc-tiles',
     'COPC Tiles',
-    null,
     'spatial',
     'Create standard 3D Tiles content from COPC sources.',
     'COPC 소스로 표준 3D Tiles 콘텐츠 생성.',
@@ -168,7 +135,6 @@ export const projects: Project[] = [
   project(
     'copc-tiles-validate',
     'COPC Tiles Validate',
-    null,
     'spatial',
     'Structural validation of local 3D Tiles assets.',
     '로컬 3D Tiles 에셋 구조 검증.',
@@ -176,7 +142,6 @@ export const projects: Project[] = [
   project(
     'Engineering-Standard',
     'Engineering Standard',
-    null,
     'engineering',
     'Shared development and engineering conventions.',
     '공통 개발 및 엔지니어링 표준.',
@@ -189,18 +154,10 @@ export function getProject(id: string): Project {
 }
 export const directoryCopy = {
   en: {
-    planned: 'Website planned',
-    configured: 'Product address',
-    endpoint: 'Directory endpoint configured; website planned',
     github: 'GitHub',
-    visit: 'Visit website',
   },
   ko: {
-    planned: '웹사이트 준비 중',
-    configured: '제품 주소',
-    endpoint: '디렉터리 엔드포인트 설정됨 · 웹사이트 준비 중',
     github: 'GitHub',
-    visit: '웹사이트 이동',
   },
 } satisfies Record<Locale, Record<string, string>>;
 
