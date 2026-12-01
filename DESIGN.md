@@ -12,10 +12,10 @@ FrilLab follows functional minimalism. Design supports functionality, communicat
 
 Brand: Free. Frictionless. Lab. / Build. Experiment. Evolve.
 
-The landing page is a public directory, not a dashboard. Use a large editorial headline, five simple sections (Ecosystem, Resources, Products, Developer tools, Engineering), bordered rows, and one primary action. System colors and fonts avoid third-party font requests. No unverified claims, customer counts, private repository links or fabricated contact details.
+The landing page is a public directory, not a dashboard. Use a large editorial headline, five distinct sections (Ecosystem, COPC projects, Tools, Products, Engineering), bordered rows, and one primary action. System colors and fonts avoid third-party font requests. No unverified claims, customer counts, private repository links or fabricated contact details.
 
-Show the creation workflow and provider discovery separately. Resource filters must affect visible content; use plain bordered rows, explicit publication evidence and honest empty states rather than decorative cards or invented previews.
+The organization homepage explains project responsibilities and links to their own websites and public repositories. Do not duplicate resource catalogs, component previews, installation commands, or a combined project directory. COPC libraries and independent tools have separate sections.
 
 ## Interactive navigation
 
-Interactive design is a requirement, not ornament. The workflow explorer updates project details on selection; the directory responds to search and category filters; the install example copies real commands with feedback. Use source-owned shadcn/ui controls and neutral semantic tokens. Keep destinations as normal anchors; a planned domain is visibly marked, and public GitHub links are independent. Use short state transitions, no scroll hijacking, autoplay, pointer-only actions or unnecessary animation runtimes. Respect reduced motion and preserve keyboard access and a useful initial prerendered directory.
+Interactive design is a requirement, not ornament. The ecosystem explorer updates project details on selection, while all project destinations remain available. Other sections use simple grouped project rows with clear links. Use source-owned shadcn/ui controls and neutral semantic tokens. Keep destinations as normal anchors; a planned domain is visibly marked, and public GitHub links are independent. Use short state transitions, no scroll hijacking, autoplay, pointer-only actions or unnecessary animation runtimes. Respect reduced motion and preserve keyboard access and a useful initial prerendered directory.
