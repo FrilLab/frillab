@@ -1113,3 +1113,83 @@ test('correction watcher paginates beyond 200 newer episodes and monitors correc
     await adapter.close();
   }
 });
+
+test('redrafting against newer amendment C resets correction baseline after prior notice for amendment B', async () => {
+  const { adapter, repo } = await createMemoryRepo();
+  try {
+    // 1. Initial advisory A drafted & verified
+    const advA = await ingestNormalizedAdvisory(
+      repo,
+      makeSampleRaw({
+        externalId: 'CVE-2026-424242',
+        aliases: ['CVE-2026-424242'],
+        fixedVersions: ['spring-integration >= 6.5.4'],
+      }),
+    );
+    const { episode: epA } = await repo.createEpisodeIfNotExists({
+      episodeId: '2026-12-21-cve-2026-424242',
+      canonicalId: 'CVE-2026-424242',
+      targetDateKst: '2026-12-21',
+      state: 'verified',
+      relevanceScore: 85,
+      selectionReasons: ['test'],
+      advisoryRevision: advA.advisory.revision,
+      advisoryHash: advA.advisory.contentHash,
+      actor: 'test',
+    });
+
+    // 2. Amendment B arrives -> triggers correction notice (new_hash = B)
+    await ingestNormalizedAdvisory(
+      repo,
+      makeSampleRaw({
+        externalId: 'CVE-2026-424242',
+        aliases: ['CVE-2026-424242'],
+        fixedVersions: ['spring-integration >= 6.5.5'],
+        modifiedAt: new Date(Date.now() + 60_000).toISOString(),
+      }),
+    );
+    const checkB = await checkAdvisoriesForCorrections(repo);
+    assert.equal(checkB.flaggedCorrections.length, 1);
+    assert.equal((await repo.getEpisode(epA.episodeId))?.state, 'correction_required');
+
+    // 3. Amendment C arrives BEFORE redrafting
+    const advC = await ingestNormalizedAdvisory(
+      repo,
+      makeSampleRaw({
+        externalId: 'CVE-2026-424242',
+        aliases: ['CVE-2026-424242'],
+        fixedVersions: ['spring-integration >= 6.5.6'],
+        modifiedAt: new Date(Date.now() + 120_000).toISOString(),
+      }),
+    );
+
+    // 4. Owner runs revise -> import-draft (with C) -> verify
+    const afterRevise = await transitionEpisodeState(
+      repo,
+      (await repo.getEpisode(epA.episodeId))!,
+      'needs_revision',
+      'owner',
+      'Redrafting for C',
+    );
+    await repo.resolveOpenCorrectionsForEpisode(epA.episodeId);
+    const afterDraft = await transitionEpisodeState(
+      repo,
+      afterRevise,
+      'drafted',
+      'owner-manual-json',
+      'Redrafted against C',
+      {
+        advisoryRevisionAtDraft: advC.advisory.revision,
+        advisoryHashAtDraft: advC.advisory.contentHash,
+      },
+    );
+    await transitionEpisodeState(repo, afterDraft, 'verified', 'source-verifier');
+
+    // 5. Next correction check MUST NOT revert the newly verified C draft back to correction_required!
+    const checkAfterRedraft = await checkAdvisoriesForCorrections(repo);
+    assert.equal(checkAfterRedraft.flaggedCorrections.length, 0);
+    assert.equal((await repo.getEpisode(epA.episodeId))?.state, 'verified');
+  } finally {
+    await adapter.close();
+  }
+});

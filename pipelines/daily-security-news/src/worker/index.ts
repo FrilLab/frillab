@@ -107,6 +107,7 @@ export async function draftPendingEpisodes(
         continue;
       }
 
+      await repo.resolveOpenCorrectionsForEpisode(ep.episodeId);
       const draftedEp = await transitionEpisodeState(
         repo,
         ep,

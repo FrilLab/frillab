@@ -823,14 +823,14 @@ export class PipelineRepository {
     );
   }
 
-  async getLatestCorrectionNoticeForEpisode(episodeId: string): Promise<{
+  async getLatestOpenCorrectionNoticeForEpisode(episodeId: string): Promise<{
     newHash: string | null;
     newStatus: string | null;
   } | null> {
     const row = await this.db.get<Record<string, unknown>>(
       `SELECT new_hash, new_status
        FROM correction_notices
-       WHERE episode_id = ?
+       WHERE episode_id = ? AND resolved = 0
        ORDER BY id DESC
        LIMIT 1`,
       [episodeId],
@@ -840,6 +840,15 @@ export class PipelineRepository {
       newHash: (row.new_hash as string | null) ?? null,
       newStatus: (row.new_status as string | null) ?? null,
     };
+  }
+
+  async resolveOpenCorrectionsForEpisode(episodeId: string): Promise<void> {
+    await this.db.run(
+      `UPDATE correction_notices
+       SET resolved = 1, resolved_at = ?
+       WHERE episode_id = ? AND resolved = 0`,
+      [nowIso(), episodeId],
+    );
   }
 
   private mapCanonicalRow(row: Record<string, unknown>): CanonicalAdvisory {

@@ -220,6 +220,7 @@ Commands:
       }
       const recordPath = join(episodeDir, 'editorial-record.json');
       writeFileSync(recordPath, JSON.stringify(parsed.record, null, 2), 'utf8');
+      await repo.resolveOpenCorrectionsForEpisode(episodeId);
       await transitionEpisodeState(
         repo,
         ep,
@@ -270,6 +271,7 @@ Commands:
       const destPath = join(episodeDir, 'editorial-record.json');
       writeFileSync(destPath, JSON.stringify(parsed.record, null, 2), 'utf8');
 
+      await repo.resolveOpenCorrectionsForEpisode(episodeId);
       await transitionEpisodeState(
         repo,
         ep,

@@ -67,17 +67,28 @@ export async function checkAdvisoriesForCorrections(
         if (!advisory || advisory.status === 'merged') continue;
       }
 
-      const latestNotice = await repo.getLatestCorrectionNoticeForEpisode(ep.episodeId);
+      const withdrawn = advisory.status === 'withdrawn';
+      if (
+        !withdrawn &&
+        ep.advisoryHashAtDraft !== null &&
+        ep.advisoryHashAtDraft === advisory.contentHash
+      ) {
+        // Current draft already matches the latest active advisory content.
+        continue;
+      }
+
+      const latestNotice = await repo.getLatestOpenCorrectionNoticeForEpisode(
+        ep.episodeId,
+      );
       if (
         latestNotice &&
         latestNotice.newHash === advisory.contentHash &&
         latestNotice.newStatus === advisory.status
       ) {
-        // Already recorded a correction notice for this exact advisory hash and status.
+        // Already recorded an open correction notice for this exact advisory hash and status.
         continue;
       }
 
-      const withdrawn = advisory.status === 'withdrawn';
       const baselineHash = latestNotice?.newHash ?? ep.advisoryHashAtDraft;
       const hashChanged =
         baselineHash !== null && advisory.contentHash !== baselineHash;
