@@ -41,83 +41,105 @@ export function buildCorrectionNoticeDraftKo(
 
 export async function checkAdvisoriesForCorrections(
   repo: PipelineRepository,
+  pageSize = 100,
 ): Promise<CorrectionCheckResult> {
-  const episodes = await repo.listEpisodes(200);
   const flaggedCorrections: CorrectionCheckResult['flaggedCorrections'] = [];
+  let checkedEpisodes = 0;
+  let offset = 0;
 
-  for (const ep of episodes) {
-    if (
-      ep.state === 'rejected' ||
-      ep.state === 'collected' ||
-      ep.state === 'selected' ||
-      ep.state === 'correction_required'
-    ) {
-      continue;
-    }
+  while (true) {
+    const batch = await repo.listMonitorableEpisodesPage(pageSize, offset);
+    if (batch.length === 0) break;
 
-    const directAdvisory = await repo.getCanonicalAdvisory(ep.canonicalId);
-    if (!directAdvisory) continue;
+    for (const ep of batch) {
+      checkedEpisodes++;
 
-    // For retained published episodes whose canonical record was consolidated ('merged'),
-    // resolve the active winning canonical advisory so genuine future updates/withdrawals
-    // still trigger corrections without creating false withdrawal notices.
-    let advisory: CanonicalAdvisory | null = directAdvisory;
-    if (directAdvisory.status === 'merged') {
-      if (!isEpisodeEverPublished(ep)) continue;
-      advisory = await repo.resolveActiveCanonicalAdvisory(ep.canonicalId);
-      if (!advisory || advisory.status === 'merged') continue;
-    }
+      const directAdvisory = await repo.getCanonicalAdvisory(ep.canonicalId);
+      if (!directAdvisory) continue;
 
-    const withdrawn = advisory.status === 'withdrawn';
-    const hashChanged =
-      ep.advisoryHashAtDraft !== null &&
-      advisory.contentHash !== ep.advisoryHashAtDraft;
+      // For retained published episodes whose canonical record was consolidated ('merged'),
+      // resolve the active winning canonical advisory so genuine future updates/withdrawals
+      // still trigger corrections without creating false withdrawal notices.
+      let advisory: CanonicalAdvisory | null = directAdvisory;
+      if (directAdvisory.status === 'merged') {
+        if (!isEpisodeEverPublished(ep)) continue;
+        advisory = await repo.resolveActiveCanonicalAdvisory(ep.canonicalId);
+        if (!advisory || advisory.status === 'merged') continue;
+      }
 
-    if (!withdrawn && !hashChanged) continue;
+      const latestNotice = await repo.getLatestCorrectionNoticeForEpisode(ep.episodeId);
+      if (
+        latestNotice &&
+        latestNotice.newHash === advisory.contentHash &&
+        latestNotice.newStatus === advisory.status
+      ) {
+        // Already recorded a correction notice for this exact advisory hash and status.
+        continue;
+      }
 
-    const reason = withdrawn
-      ? `Source advisory ${advisory.canonicalId} was marked WITHDRAWN`
-      : `Source advisory ${advisory.canonicalId} updated (revision ${ep.advisoryRevisionAtDraft} -> ${advisory.revision})`;
+      const withdrawn = advisory.status === 'withdrawn';
+      const baselineHash = latestNotice?.newHash ?? ep.advisoryHashAtDraft;
+      const hashChanged =
+        baselineHash !== null && advisory.contentHash !== baselineHash;
+      const newlyWithdrawn = withdrawn && latestNotice?.newStatus !== 'withdrawn';
 
-    const draftNoticeKo = buildCorrectionNoticeDraftKo(ep, advisory, reason);
+      if (!newlyWithdrawn && !hashChanged) continue;
 
-    await repo.createCorrectionNotice({
-      episodeId: ep.episodeId,
-      canonicalId: ep.canonicalId,
-      triggerReason: reason,
-      previousHash: ep.advisoryHashAtDraft,
-      newHash: advisory.contentHash,
-      previousStatus: ep.state,
-      newStatus: advisory.status,
-      draftNoticeKo,
-    });
+      const reason = withdrawn
+        ? `Source advisory ${advisory.canonicalId} was marked WITHDRAWN`
+        : `Source advisory ${advisory.canonicalId} updated (revision ${ep.advisoryRevisionAtDraft} -> ${advisory.revision})`;
 
-    if (
-      ep.state === 'verified' ||
-      ep.state === 'approved' ||
-      ep.state === 'rendered' ||
-      ep.state === 'ready_for_upload' ||
-      ep.state === 'published'
-    ) {
-      await transitionEpisodeState(
-        repo,
-        ep,
-        'correction_required',
-        'correction-watcher',
+      const draftNoticeKo = buildCorrectionNoticeDraftKo(ep, advisory, reason);
+
+      await repo.createCorrectionNotice({
+        episodeId: ep.episodeId,
+        canonicalId: advisory.canonicalId,
+        triggerReason: reason,
+        previousHash: baselineHash,
+        newHash: advisory.contentHash,
+        previousStatus: latestNotice?.newStatus ?? ep.state,
+        newStatus: advisory.status,
+        draftNoticeKo,
+      });
+
+      if (
+        ep.state === 'verified' ||
+        ep.state === 'approved' ||
+        ep.state === 'rendered' ||
+        ep.state === 'ready_for_upload' ||
+        ep.state === 'published'
+      ) {
+        await transitionEpisodeState(
+          repo,
+          ep,
+          'correction_required',
+          'correction-watcher',
+          reason,
+        );
+      } else if (ep.state === 'correction_required') {
+        await repo.recordEpisodeEvent(
+          ep.episodeId,
+          'correction_required',
+          'correction_required',
+          'correction-watcher',
+          reason,
+        );
+      }
+
+      flaggedCorrections.push({
+        episodeId: ep.episodeId,
+        canonicalId: advisory.canonicalId,
         reason,
-      );
+        draftNoticeKo,
+      });
     }
 
-    flaggedCorrections.push({
-      episodeId: ep.episodeId,
-      canonicalId: ep.canonicalId,
-      reason,
-      draftNoticeKo,
-    });
+    if (batch.length < pageSize) break;
+    offset += batch.length;
   }
 
   return {
-    checkedEpisodes: episodes.length,
+    checkedEpisodes,
     flaggedCorrections,
   };
 }

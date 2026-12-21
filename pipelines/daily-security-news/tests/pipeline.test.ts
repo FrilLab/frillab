@@ -986,16 +986,19 @@ test('merge preserves a winning episode with publication history in correction_r
     assert.equal(loserAfterMerge?.youtubeVideoId, 'YT_GHSA_LIVE');
     assert.equal((await repo.getCanonicalAdvisory('GHSA-LIVE-1111-2222'))?.status, 'merged');
 
-    // Align loser's draft hash to current consolidated advisory hash -> no false withdrawal while active
+    // Align both episodes' draft hashes to current consolidated advisory hash -> no false withdrawal while active
     const activeWinner = await repo.resolveActiveCanonicalAdvisory('GHSA-LIVE-1111-2222');
     assert.equal(activeWinner?.canonicalId, 'CVE-2026-818181');
     await repo.updateEpisodeFields(ghsaEp.episodeId, {
       advisoryHashAtDraft: activeWinner!.contentHash,
     });
+    await repo.updateEpisodeFields(cveEp.episodeId, {
+      advisoryHashAtDraft: activeWinner!.contentHash,
+    });
     const noFalseCorrections = await checkAdvisoriesForCorrections(repo);
     assert.equal(noFalseCorrections.flaggedCorrections.length, 0);
 
-    // 4. Genuine source withdrawal on CVE-2026-818181 MUST still flag the retained merged live publication!
+    // 4. Genuine source withdrawal on CVE-2026-818181 MUST flag BOTH the winner in correction_required AND the retained merged live publication!
     await ingestNormalizedAdvisory(
       repo,
       makeSampleRaw({
@@ -1012,7 +1015,100 @@ test('merge preserves a winning episode with publication history in correction_r
       genuineCorrections.flaggedCorrections.some((c) => c.episodeId === ghsaEp.episodeId),
       'Retained merged publication must receive genuine withdrawal correction notice',
     );
+    assert.ok(
+      genuineCorrections.flaggedCorrections.some((c) => c.episodeId === cveEp.episodeId),
+      'Winning publication already in correction_required must also receive withdrawal escalation notice',
+    );
     assert.equal((await repo.getEpisode(ghsaEp.episodeId))?.state, 'correction_required');
+  } finally {
+    await adapter.close();
+  }
+});
+
+test('correction watcher paginates beyond 200 newer episodes and monitors correction_required publications for subsequent withdrawals without duplicates', async () => {
+  const { adapter, repo } = await createMemoryRepo();
+  try {
+    // 1. Create an older published episode
+    const oldAdv = await ingestNormalizedAdvisory(
+      repo,
+      makeSampleRaw({
+        externalId: 'CVE-2026-000001',
+        aliases: ['CVE-2026-000001'],
+      }),
+    );
+    const { episode: oldEp } = await repo.createEpisodeIfNotExists({
+      episodeId: '2026-01-01-cve-2026-000001',
+      canonicalId: 'CVE-2026-000001',
+      targetDateKst: '2026-01-01',
+      state: 'published',
+      relevanceScore: 90,
+      selectionReasons: ['test'],
+      advisoryRevision: oldAdv.advisory.revision,
+      advisoryHash: oldAdv.advisory.contentHash,
+      actor: 'test',
+    });
+    await repo.updateEpisodeFields(oldEp.episodeId, {
+      youtubeVideoId: 'YT_OLD_001',
+      publishedAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    // 2. Insert 205 newer rejected episodes so oldEp would fall outside a 200-row cap
+    for (let i = 1; i <= 205; i++) {
+      const cve = `CVE-2026-9${String(i).padStart(5, '0')}`;
+      const res = await ingestNormalizedAdvisory(
+        repo,
+        makeSampleRaw({ externalId: cve, aliases: [cve] }),
+      );
+      await repo.createEpisodeIfNotExists({
+        episodeId: `2026-12-21-${cve.toLowerCase()}`,
+        canonicalId: cve,
+        targetDateKst: '2026-12-21',
+        state: 'rejected',
+        relevanceScore: 60,
+        selectionReasons: ['test'],
+        advisoryRevision: res.advisory.revision,
+        advisoryHash: res.advisory.contentHash,
+        actor: 'test',
+      });
+    }
+
+    // 3. Amend CVE-2026-000001 -> oldEp MUST still be detected and transition to correction_required
+    await ingestNormalizedAdvisory(
+      repo,
+      makeSampleRaw({
+        externalId: 'CVE-2026-000001',
+        aliases: ['CVE-2026-000001'],
+        fixedVersions: ['spring-integration >= 6.5.5'],
+        modifiedAt: new Date(Date.now() + 60_000).toISOString(),
+      }),
+    );
+    const updateCheck = await checkAdvisoriesForCorrections(repo, 25);
+    assert.equal(updateCheck.flaggedCorrections.length, 1);
+    assert.equal(updateCheck.flaggedCorrections[0]!.episodeId, oldEp.episodeId);
+    assert.equal((await repo.getEpisode(oldEp.episodeId))?.state, 'correction_required');
+
+    // Re-running with no new advisory change MUST NOT duplicate the correction notice
+    const repeatCheck = await checkAdvisoriesForCorrections(repo, 25);
+    assert.equal(repeatCheck.flaggedCorrections.length, 0);
+
+    // 4. Subsequent source withdrawal on CVE-2026-000001 MUST still be caught while in correction_required!
+    await ingestNormalizedAdvisory(
+      repo,
+      makeSampleRaw({
+        externalId: 'CVE-2026-000001',
+        aliases: ['CVE-2026-000001'],
+        fixedVersions: ['spring-integration >= 6.5.5'],
+        status: 'withdrawn',
+        modifiedAt: new Date(Date.now() + 120_000).toISOString(),
+      }),
+    );
+    const withdrawalCheck = await checkAdvisoriesForCorrections(repo, 25);
+    assert.equal(withdrawalCheck.flaggedCorrections.length, 1);
+    assert.match(withdrawalCheck.flaggedCorrections[0]!.reason, /WITHDRAWN/);
+
+    // Re-running after withdrawal notice MUST NOT duplicate
+    const afterWithdrawalRepeat = await checkAdvisoriesForCorrections(repo, 25);
+    assert.equal(afterWithdrawalRepeat.flaggedCorrections.length, 0);
   } finally {
     await adapter.close();
   }

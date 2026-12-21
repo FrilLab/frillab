@@ -513,6 +513,20 @@ export class PipelineRepository {
     return rows.map((row) => this.mapEpisodeRow(row));
   }
 
+  async listMonitorableEpisodesPage(
+    limit: number,
+    offset: number,
+  ): Promise<EpisodeRow[]> {
+    const rows = await this.db.all<Record<string, unknown>>(
+      `SELECT * FROM episodes
+       WHERE state NOT IN ('rejected', 'collected', 'selected')
+       ORDER BY created_at ASC, episode_id ASC
+       LIMIT ? OFFSET ?`,
+      [limit, offset],
+    );
+    return rows.map((row) => this.mapEpisodeRow(row));
+  }
+
   async countSelectedEpisodesForDate(dateKst: string): Promise<number> {
     const row = await this.db.get<{ cnt: number }>(
       `SELECT COUNT(*) AS cnt FROM episodes
@@ -807,6 +821,25 @@ export class PipelineRepository {
     return this.db.all<Record<string, unknown>>(
       'SELECT * FROM correction_notices WHERE resolved = 0 ORDER BY created_at DESC',
     );
+  }
+
+  async getLatestCorrectionNoticeForEpisode(episodeId: string): Promise<{
+    newHash: string | null;
+    newStatus: string | null;
+  } | null> {
+    const row = await this.db.get<Record<string, unknown>>(
+      `SELECT new_hash, new_status
+       FROM correction_notices
+       WHERE episode_id = ?
+       ORDER BY id DESC
+       LIMIT 1`,
+      [episodeId],
+    );
+    if (!row) return null;
+    return {
+      newHash: (row.new_hash as string | null) ?? null,
+      newStatus: (row.new_status as string | null) ?? null,
+    };
   }
 
   private mapCanonicalRow(row: Record<string, unknown>): CanonicalAdvisory {
