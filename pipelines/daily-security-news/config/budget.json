@@ -1,0 +1,33 @@
+{
+  "provider": "manual-json",
+  "freeTierOnly": true,
+  "allowSilentPaidFallback": false,
+  "dailyBudgets": {
+    "maxRequests": 10,
+    "maxInputTokens": 40000,
+    "maxOutputTokens": 12000,
+    "maxWorkersAiNeurons": 8000
+  },
+  "providers": {
+    "gemini-free": {
+      "model": "gemini-2.5-flash",
+      "freeTier": true,
+      "commercialUsePermitted": true,
+      "privacyNote": "Google Gemini API free tier allows commercial outputs, but prompts/outputs may be used by Google to improve models. Only public security advisories (zero PII or private code) may be sent.",
+      "hardDailyRequestCap": 10
+    },
+    "cloudflare-workers-ai": {
+      "model": "@cf/meta/llama-3.1-8b-instruct",
+      "freeTier": true,
+      "dailyNeuronAllowance": 10000,
+      "hardDailyNeuronCap": 8000,
+      "commercialUsePermitted": true
+    },
+    "manual-json": {
+      "model": "manual-owner-json",
+      "freeTier": true,
+      "commercialUsePermitted": true,
+      "note": "Zero API cost. Exports structured prompt pack and validates owner-provided JSON draft."
+    }
+  }
+}

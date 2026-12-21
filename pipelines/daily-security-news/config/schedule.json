@@ -1,0 +1,22 @@
+{
+  "timezone": "Asia/Seoul",
+  "utcOffsetMinutes": 540,
+  "collectionWindowsKst": [
+    {
+      "name": "morning-collection",
+      "kstTime": "07:00",
+      "utcCron": "0 22 * * *",
+      "purpose": "Incremental morning collection and deterministic selection before owner review."
+    },
+    {
+      "name": "evening-collection",
+      "kstTime": "19:00",
+      "utcCron": "0 10 * * *",
+      "purpose": "Evening update check for urgent advisories and source amendment/withdrawal tracking."
+    }
+  ],
+  "editorialReviewWindowKst": "08:00-09:00",
+  "targetPublishWindowKst": "09:30-12:00",
+  "liveScheduleActivated": false,
+  "notes": "Live Cloudflare Cron Triggers remain disabled until explicitly authorized by the FrilLab channel owner."
+}

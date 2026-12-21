@@ -1,0 +1,34 @@
+{
+  "name": "frillab-daily-security-news",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone consumer pipeline for FrilLab daily developer security news videos using FrilRemotion contract, FrilAssets catalog, and Cloudflare Workers/D1.",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/pipeline.test.ts",
+    "cli": "tsx src/cli.ts",
+    "collect": "tsx src/cli.ts collect",
+    "select": "tsx src/cli.ts select",
+    "status": "tsx src/cli.ts status",
+    "studio": "remotion studio src/video/remotion/index.ts",
+    "worker:dry-run": "wrangler deploy --dry-run"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.551"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261217.1",
+    "@remotion/cli": "4.0.551",
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
+  }
+}

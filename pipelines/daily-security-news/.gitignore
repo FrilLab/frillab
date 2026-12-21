@@ -1,0 +1,12 @@
+node_modules/
+data/
+public/render-assets/
+episodes/*/audio/
+episodes/*/rendered/
+.wrangler/
+.env
+.env.*
+!.env.example
+.dev.vars
+*.log
+.DS_Store
