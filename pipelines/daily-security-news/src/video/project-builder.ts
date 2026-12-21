@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { sha256Hex, stableStringify } from '../lib/hash.ts';
 import type { CanonicalAdvisory, EditorialRecord, ScriptSegmentRole } from '../types.ts';
 import { resolveAssetsForEpisode, type ResolvedAssetsBundle } from './assets.ts';
 import { prepareEpisodeAudio, type PreparedNarrationAudio } from './audio.ts';
@@ -128,6 +129,7 @@ export async function buildFrilRemotionProjectForEpisode(params: {
   });
 
   const captions = buildSynchronizedCaptions(captionInputs, fps);
+  const editorialRecordHash = await sha256Hex(stableStringify(params.record));
 
   const project: FrilRemotionProjectV1 = {
     schemaVersion: 'frilremotion.project/v1',
@@ -141,6 +143,7 @@ export async function buildFrilRemotionProjectForEpisode(params: {
       height: 1920,
       fps,
       durationInFrames: cursorFrame,
+      editorialRecordHash,
       createdAt: new Date().toISOString(),
     },
     brand: {

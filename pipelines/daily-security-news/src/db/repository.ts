@@ -77,7 +77,7 @@ export class PipelineRepository {
         (source_id, cursor_value, last_modified_at, last_success_at, last_attempt_at, last_status, last_error, items_collected_total)
        VALUES (?, ?, ?, ?, ?, 'ok', NULL, ?)
        ON CONFLICT(source_id) DO UPDATE SET
-         cursor_value = COALESCE(excluded.cursor_value, source_cursors.cursor_value),
+         cursor_value = excluded.cursor_value,
          last_modified_at = COALESCE(excluded.last_modified_at, source_cursors.last_modified_at),
          last_success_at = excluded.last_success_at,
          last_attempt_at = excluded.last_attempt_at,

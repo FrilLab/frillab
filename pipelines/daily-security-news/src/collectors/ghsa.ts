@@ -33,6 +33,32 @@ function mapSeverity(raw?: string): SeverityLevel {
   return 'UNKNOWN';
 }
 
+type GhsaPendingPagination = {
+  nextUrl: string;
+  pendingWatermark: string | null;
+};
+
+function parsePendingPagination(
+  cursorValue: string | null | undefined,
+): GhsaPendingPagination | null {
+  if (!cursorValue || !cursorValue.startsWith('{')) return null;
+  try {
+    const parsed = JSON.parse(cursorValue) as Partial<GhsaPendingPagination>;
+    if (typeof parsed.nextUrl === 'string' && parsed.nextUrl.startsWith('https://')) {
+      return {
+        nextUrl: parsed.nextUrl,
+        pendingWatermark:
+          typeof parsed.pendingWatermark === 'string'
+            ? parsed.pendingWatermark
+            : null,
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 export async function collectGhsa(ctx: CollectorContext): Promise<CollectorOutput> {
   const cfg = SOURCES_CONFIG.sources.ghsa;
   const maxPages = Math.min(cfg.maxPagesPerRun, ctx.config.collectorMaxPagesPerSource);
@@ -44,19 +70,27 @@ export async function collectGhsa(ctx: CollectorContext): Promise<CollectorOutpu
     headers.Authorization = `Bearer ${ctx.config.githubToken}`;
   }
 
-  const params = new URLSearchParams({
-    type: 'reviewed',
-    per_page: String(cfg.perPage),
-    sort: 'updated',
-    direction: 'desc',
-  });
-  if (ctx.cursor?.lastModifiedAt) {
-    params.set('modified', `>=${ctx.cursor.lastModifiedAt.slice(0, 10)}`);
+  const pending = parsePendingPagination(ctx.cursor?.cursorValue);
+  let nextUrl: string | null;
+  let watermarkCandidate: string | null =
+    pending?.pendingWatermark ?? ctx.cursor?.lastModifiedAt ?? null;
+
+  if (pending) {
+    nextUrl = pending.nextUrl;
+  } else {
+    const params = new URLSearchParams({
+      type: 'reviewed',
+      per_page: String(cfg.perPage),
+      sort: 'updated',
+      direction: 'desc',
+    });
+    if (ctx.cursor?.lastModifiedAt) {
+      params.set('modified', `>=${ctx.cursor.lastModifiedAt.slice(0, 10)}`);
+    }
+    nextUrl = `${cfg.endpoint}?${params.toString()}`;
   }
 
-  let nextUrl: string | null = `${cfg.endpoint}?${params.toString()}`;
   const advisories: RawAdvisoryInput[] = [];
-  let latestModifiedAt: string | null = ctx.cursor?.lastModifiedAt ?? null;
   const collectedAt = nowIso();
 
   for (let page = 0; page < maxPages && nextUrl; page++) {
@@ -97,8 +131,8 @@ export async function collectGhsa(ctx: CollectorContext): Promise<CollectorOutpu
 
       const publishedAt = normalizeIsoDate(item.published_at);
       const modifiedAt = normalizeIsoDate(item.updated_at ?? item.published_at);
-      if (modifiedAt && (!latestModifiedAt || modifiedAt > latestModifiedAt)) {
-        latestModifiedAt = modifiedAt;
+      if (modifiedAt && (!watermarkCandidate || modifiedAt > watermarkCandidate)) {
+        watermarkCandidate = modifiedAt;
       }
 
       advisories.push({
@@ -125,10 +159,24 @@ export async function collectGhsa(ctx: CollectorContext): Promise<CollectorOutpu
     nextUrl = parseLinkNextHeader(res.headers.get('link'));
   }
 
+  // Only advance the modification watermark once the paginated window is fully consumed.
+  // If more pages remain, persist nextUrl + pendingWatermark so the next run resumes cleanly.
+  if (nextUrl) {
+    return {
+      sourceId: 'ghsa',
+      advisories,
+      nextCursor: JSON.stringify({
+        nextUrl,
+        pendingWatermark: watermarkCandidate,
+      } satisfies GhsaPendingPagination),
+      latestModifiedAt: ctx.cursor?.lastModifiedAt ?? null,
+    };
+  }
+
   return {
     sourceId: 'ghsa',
     advisories,
-    nextCursor: latestModifiedAt,
-    latestModifiedAt,
+    nextCursor: null,
+    latestModifiedAt: watermarkCandidate,
   };
 }

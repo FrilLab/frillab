@@ -3,7 +3,7 @@ import type { EpisodeRow, EpisodeState } from '../types.ts';
 
 export const ALLOWED_TRANSITIONS: Record<EpisodeState, EpisodeState[]> = {
   collected: ['selected', 'rejected'],
-  selected: ['drafted', 'deferred_budget', 'rejected', 'failed'],
+  selected: ['drafted', 'needs_revision', 'deferred_budget', 'rejected', 'failed'],
   deferred_budget: ['selected', 'drafted', 'rejected'],
   drafted: ['verified', 'needs_review', 'needs_revision', 'rejected', 'failed'],
   needs_review: ['verified', 'needs_revision', 'rejected'],

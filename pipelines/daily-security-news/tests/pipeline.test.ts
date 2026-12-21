@@ -21,6 +21,9 @@ import { buildFrilRemotionProjectForEpisode } from '../src/video/project-builder
 import { validateFrilRemotionProjectV1 } from '../src/video/frilremotion-contract.ts';
 import { evaluateYouTubeUploadGuards } from '../src/publish/youtube.ts';
 import { generateYouTubeMetadata } from '../src/publish/metadata.ts';
+import { collectVendorRss } from '../src/collectors/rss.ts';
+import { collectGhsa } from '../src/collectors/ghsa.ts';
+import { sha256Hex, stableStringify } from '../src/lib/hash.ts';
 import type { EditorialRecord, RawAdvisoryInput } from '../src/types.ts';
 
 const MIGRATION_PATH = resolve(
@@ -447,6 +450,177 @@ test('workflow state machine, advisory withdrawal correction workflow, FrilRemot
     assert.equal(corrections.flaggedCorrections.length, 1);
     const updatedEp = await repo.getEpisode(approved.episodeId);
     assert.equal(updatedEp?.state, 'correction_required');
+  } finally {
+    await adapter.close();
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('RSS collector keeps multi-CVE release roundups separate and ignores referenced CVEs in body', async () => {
+  const rssXml = `<?xml version="1.0" encoding="utf-8"?>
+  <rss version="2.0"><channel>
+    <item>
+      <title>December 2026 Security Releases</title>
+      <link>https://nodejs.org/en/blog/vulnerability/december-2026-security-releases</link>
+      <description>Fixes CVE-2026-111111, CVE-2026-222222, and CVE-2026-333333 in Node.js.</description>
+      <pubDate>Thu, 17 Dec 2026 00:00:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>CVE-2026-123883 - HIGH - Spring Cloud Bus busenv allowlist bypass</title>
+      <link>https://spring.io/security/cve-2026-123883</link>
+      <description>The earlier fix for CVE-2026-59284 was not applied to busenv.</description>
+      <pubDate>Thu, 17 Dec 2026 00:00:00 GMT</pubDate>
+    </item>
+  </channel></rss>`;
+
+  const mockFetch = (async () =>
+    new Response(rssXml, {
+      status: 200,
+      headers: { 'Content-Type': 'application/rss+xml' },
+    })) as unknown as typeof fetch;
+
+  const config = loadPipelineConfig({});
+  const out = await collectVendorRss('nodejs_rss', {
+    config,
+    cursor: null,
+    fetchImpl: mockFetch,
+  });
+
+  assert.equal(out.advisories.length, 2);
+  // Roundup entry stays release-scoped and does NOT alias the 3 CVEs together
+  const roundup = out.advisories[0]!;
+  assert.ok(roundup.externalId.startsWith('NODEJS_RSS-'));
+  assert.deepEqual(roundup.aliases, [roundup.externalId]);
+
+  // Single-CVE entry only binds its primary CVE, NOT the referenced CVE-2026-59284
+  const single = out.advisories[1]!;
+  assert.equal(single.externalId, 'CVE-2026-123883');
+  assert.deepEqual(single.aliases, ['CVE-2026-123883']);
+});
+
+test('GHSA pagination preserves unfinished cursor without advancing watermark until complete', async () => {
+  const { adapter, repo } = await createMemoryRepo();
+  try {
+    const config = loadPipelineConfig({ COLLECTOR_MAX_PAGES_PER_SOURCE: '1' });
+    const page1Url = 'https://api.github.com/advisories?type=reviewed&per_page=30&sort=updated&direction=desc';
+    const page2Url = 'https://api.github.com/advisories?after=cursor2';
+    const requestedUrls: string[] = [];
+
+    const mockFetch = (async (input: string | URL) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url === page2Url) {
+        return new Response(
+          JSON.stringify([
+            {
+              ghsa_id: 'GHSA-2222-2222-2222',
+              cve_id: 'CVE-2026-200002',
+              summary: 'Older page 2 advisory',
+              severity: 'HIGH',
+              published_at: '2026-12-10T00:00:00Z',
+              updated_at: '2026-12-10T00:00:00Z',
+            },
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify([
+          {
+            ghsa_id: 'GHSA-1111-1111-1111',
+            cve_id: 'CVE-2026-200001',
+            summary: 'Newer page 1 advisory',
+            severity: 'CRITICAL',
+            published_at: '2026-12-20T00:00:00Z',
+            updated_at: '2026-12-20T00:00:00Z',
+          },
+        ]),
+        {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json',
+            link: `<${page2Url}>; rel="next"`,
+          },
+        },
+      );
+    }) as unknown as typeof fetch;
+
+    // Run 1 stops after 1 page with page2Url pending; lastModifiedAt must NOT advance yet
+    const run1 = await collectGhsa({ config, cursor: null, fetchImpl: mockFetch });
+    assert.equal(run1.advisories.length, 1);
+    assert.equal(run1.latestModifiedAt, null);
+    assert.ok(run1.nextCursor && run1.nextCursor.includes(page2Url));
+    await repo.saveCursorSuccess('ghsa', run1.nextCursor, run1.latestModifiedAt, 1);
+
+    const savedAfterRun1 = await repo.getCursor('ghsa');
+    assert.equal(savedAfterRun1?.lastModifiedAt, null);
+    assert.ok(savedAfterRun1?.cursorValue?.includes(page2Url));
+
+    // Run 2 resumes directly at page2Url, finishes pagination, clears cursor_value, and commits watermark
+    const run2 = await collectGhsa({ config, cursor: savedAfterRun1, fetchImpl: mockFetch });
+    assert.equal(requestedUrls[0], page1Url);
+    assert.equal(requestedUrls[1], page2Url);
+    assert.equal(run2.advisories.length, 1);
+    assert.equal(run2.nextCursor, null);
+    assert.equal(run2.latestModifiedAt, '2026-12-20T00:00:00.000Z');
+    await repo.saveCursorSuccess('ghsa', run2.nextCursor, run2.latestModifiedAt, 1);
+
+    const savedAfterRun2 = await repo.getCursor('ghsa');
+    assert.equal(savedAfterRun2?.cursorValue, null);
+    assert.equal(savedAfterRun2?.lastModifiedAt, '2026-12-20T00:00:00.000Z');
+  } finally {
+    await adapter.close();
+  }
+});
+
+test('verifier rejects fabricated version numbers inside video narration and bullets, and selected->needs_revision is allowed', async () => {
+  const { adapter, repo } = await createMemoryRepo();
+  const tempDir = mkdtempSync(join(tmpdir(), 'frillab-secnews-rev-'));
+  try {
+    const config = loadPipelineConfig({});
+    const { advisory } = await ingestNormalizedAdvisory(repo, makeSampleRaw());
+    const rawSources = await repo.getRawAdvisoriesForCanonical(advisory.canonicalId);
+
+    // Valid summary fields, but fabricated version inside koreanScript narration
+    const recordWithBadScriptVersion = makeValidEditorialRecord();
+    recordWithBadScriptVersion.koreanScript.segments[3]!.narrationKo =
+      '지금 바로 Spring Integration 8.9.9 이상으로 업그레이드해야 합니다.';
+
+    const report = verifyEditorialRecordAgainstSources(
+      recordWithBadScriptVersion,
+      advisory,
+      rawSources,
+    );
+    assert.equal(report.passed, false);
+    assert.ok(report.issues.some((i) => i.code === 'UNVERIFIED_VERSION' && i.message.includes('8.9.9')));
+
+    // Verify selected -> needs_revision is allowed for invalid AI JSON in Worker loop
+    const sel = await runDeterministicSelection(repo, config, { targetDateKst: '2026-12-21' });
+    const ep = sel.selectedEpisodes[0]!;
+    const revEp = await transitionEpisodeState(
+      repo,
+      ep,
+      'needs_revision',
+      'worker-cron',
+      'AI JSON schema error',
+    );
+    assert.equal(revEp.state, 'needs_revision');
+
+    // Verify built project embeds editorialRecordHash and detects stale drafts
+    const validRecord = makeValidEditorialRecord();
+    const built = await buildFrilRemotionProjectForEpisode({
+      episodeId: ep.episodeId,
+      episodeDir: tempDir,
+      advisory,
+      record: validRecord,
+    });
+    const hashBefore = await sha256Hex(stableStringify(validRecord));
+    assert.equal(built.project.meta.editorialRecordHash, hashBefore);
+
+    const revisedRecord = makeValidEditorialRecord();
+    revisedRecord.headlineKo = 'Spring Integration JSON 역직렬화 허용 목록 우회 수정';
+    const hashAfter = await sha256Hex(stableStringify(revisedRecord));
+    assert.notEqual(built.project.meta.editorialRecordHash, hashAfter);
   } finally {
     await adapter.close();
     rmSync(tempDir, { recursive: true, force: true });

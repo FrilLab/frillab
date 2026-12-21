@@ -140,14 +140,17 @@ export function verifyEditorialRecordAgainstSources(
     }
   }
 
-  // Check version strings mentioned in remediation/affected fields appear in verified source corpus
-  const versionFieldsText = `${record.confirmedAffectedVersions} ${record.confirmedRemediation}`;
-  for (const ver of versionFieldsText.match(VERSION_PATTERN) ?? []) {
-    if (!combinedSourceCorpus.includes(ver.toLowerCase())) {
+  // Check version strings across all publication-facing copy (summaries, checklist, script, captions)
+  const checkedVersions = new Set<string>();
+  for (const ver of recordFullText.match(VERSION_PATTERN) ?? []) {
+    const lower = ver.toLowerCase();
+    if (checkedVersions.has(lower)) continue;
+    checkedVersions.add(lower);
+    if (!combinedSourceCorpus.includes(lower)) {
       issues.push({
         level: 'error',
         code: 'UNVERIFIED_VERSION',
-        message: `Version "${ver}" in confirmed affected/remediation fields was not found in collected official source text.`,
+        message: `Version "${ver}" in editorial record or video script was not found in collected official source text.`,
       });
     }
   }

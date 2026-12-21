@@ -67,6 +67,7 @@ export type FrilRemotionProjectV1 = {
     height: number;
     fps: number;
     durationInFrames: number;
+    editorialRecordHash?: string;
     createdAt?: string;
   };
   brand: {

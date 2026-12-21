@@ -22,6 +22,7 @@
         "height": { "type": "integer", "minimum": 360 },
         "fps": { "type": "integer", "minimum": 24, "maximum": 60 },
         "durationInFrames": { "type": "integer", "minimum": 150, "maximum": 7200 },
+        "editorialRecordHash": { "type": "string", "minLength": 16 },
         "createdAt": { "type": "string" }
       }
     },

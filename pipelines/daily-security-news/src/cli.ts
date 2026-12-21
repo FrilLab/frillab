@@ -21,7 +21,20 @@ import {
 } from './publish/metadata.ts';
 import { uploadEpisodeToYouTubeDraft } from './publish/youtube.ts';
 import type { FrilRemotionProjectV1 } from './video/frilremotion-contract.ts';
+import { sha256Hex, stableStringify } from './lib/hash.ts';
 import { toKstDisplayTimestamp } from './lib/time.ts';
+
+const DOWNSTREAM_ARTIFACT_RESET = {
+  ownerApproved: false,
+  ownerApprovedAt: null,
+  ownerApprovedBy: null,
+  verificationReport: null,
+  projectJson: null,
+  youtubeMetadata: null,
+  renderedVideoPath: null,
+  thumbnailPath: null,
+  captionsSrtPath: null,
+} as const;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -214,9 +227,11 @@ Commands:
         'cli-drafter',
         `Drafted via ${gen.response.provider} (${gen.response.model}, fromCache=${gen.response.fromCache})`,
         {
+          ...DOWNSTREAM_ARTIFACT_RESET,
           editorialRecord: parsed.record,
           advisoryRevisionAtDraft: advisory.revision,
           advisoryHashAtDraft: advisory.contentHash,
+          revisionCount: ep.revisionCount + 1,
         },
       );
       console.log(
@@ -262,6 +277,7 @@ Commands:
         'owner-manual-json',
         `Imported validated manual editorial JSON from ${file}`,
         {
+          ...DOWNSTREAM_ARTIFACT_RESET,
           editorialRecord: parsed.record,
           advisoryRevisionAtDraft: advisory.revision,
           advisoryHashAtDraft: advisory.contentHash,
@@ -368,7 +384,7 @@ Commands:
       const ep = await repo.getEpisode(episodeId);
       if (!ep) throw new Error(`Episode not found: ${episodeId}`);
       await transitionEpisodeState(repo, ep, 'needs_revision', 'owner', note, {
-        ownerApproved: false,
+        ...DOWNSTREAM_ARTIFACT_RESET,
       });
       console.log(JSON.stringify({ episodeId, state: 'needs_revision', note }, null, 2));
       return;
@@ -435,9 +451,24 @@ Commands:
     if (command === 'render') {
       const episodeId = requireFlag(flags, 'episode');
       const ep = await repo.getEpisode(episodeId);
-      if (!ep || !ep.projectJson) {
+      if (!ep || !ep.editorialRecord || !ep.projectJson) {
         throw new Error(
           `Episode ${episodeId} has no built FrilRemotion project. Run build-project first.`,
+        );
+      }
+      if (!ep.ownerApproved) {
+        throw new Error(
+          `Episode ${episodeId} must be approved by the owner before rendering.`,
+        );
+      }
+      const project = ep.projectJson as FrilRemotionProjectV1;
+      const currentRecordHash = await sha256Hex(stableStringify(ep.editorialRecord));
+      if (
+        !project.meta.editorialRecordHash ||
+        project.meta.editorialRecordHash !== currentRecordHash
+      ) {
+        throw new Error(
+          `Stale FrilRemotion project detected for ${episodeId}. Rebuild with "build-project" after editorial revisions before rendering.`,
         );
       }
       const chromeExecutable =
@@ -449,7 +480,7 @@ Commands:
       const result = renderFrilRemotionProject({
         consumerRootDir: PROJECT_ROOT,
         episodeDir: getEpisodeDir(episodeId),
-        project: ep.projectJson as FrilRemotionProjectV1,
+        project,
         chromeExecutable,
       });
 
@@ -475,6 +506,21 @@ Commands:
       if (!ep || !ep.editorialRecord || !ep.projectJson) {
         throw new Error(`Episode ${episodeId} is missing editorial record or project JSON.`);
       }
+      if (ep.state !== 'rendered' && ep.state !== 'ready_for_upload') {
+        throw new Error(
+          `Episode ${episodeId} must be rendered before packaging (current state: ${ep.state}).`,
+        );
+      }
+      const project = ep.projectJson as FrilRemotionProjectV1;
+      const currentRecordHash = await sha256Hex(stableStringify(ep.editorialRecord));
+      if (
+        !project.meta.editorialRecordHash ||
+        project.meta.editorialRecordHash !== currentRecordHash
+      ) {
+        throw new Error(
+          `Cannot package ${episodeId}: built project does not match the current editorial record. Re-run build-project and render first.`,
+        );
+      }
       const advisory = await repo.getCanonicalAdvisory(ep.canonicalId);
       if (!advisory) throw new Error(`Advisory ${ep.canonicalId} not found.`);
 
@@ -482,7 +528,7 @@ Commands:
         episodeId,
         advisory,
         record: ep.editorialRecord,
-        project: ep.projectJson as FrilRemotionProjectV1,
+        project,
       });
       const files = writeManualUploadBundle({
         episodeDir: getEpisodeDir(episodeId),

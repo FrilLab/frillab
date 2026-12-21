@@ -57,11 +57,25 @@ export async function collectVendorRss(
       latestModifiedAt = modifiedAt;
     }
 
-    const combined = `${entry.title} ${entry.summary} ${entry.link}`;
-    const ids = extractIdentifiers(combined);
+    const titleOrLinkIds = extractIdentifiers(`${entry.link} ${entry.title}`);
+    const bodyIds = extractIdentifiers(entry.summary);
     const slug = entry.link.replace(/^https?:\/\//, '').replace(/[^a-zA-Z0-9._-]+/g, '-');
-    const externalId = ids[0] ?? `${sourceId.toUpperCase()}-${slug.slice(-64)}`;
-    const aliases = Array.from(new Set([externalId, ...ids]));
+    const releaseFallbackId = `${sourceId.toUpperCase()}-${slug.slice(-64)}`;
+
+    // Keep distinct CVEs in multi-CVE release roundups separate.
+    // Only bind a CVE alias when this entry clearly represents a single primary CVE.
+    let externalId: string;
+    let aliases: string[];
+    if (titleOrLinkIds.length === 1) {
+      externalId = titleOrLinkIds[0]!;
+      aliases = [externalId];
+    } else if (titleOrLinkIds.length === 0 && bodyIds.length === 1) {
+      externalId = bodyIds[0]!;
+      aliases = [externalId];
+    } else {
+      externalId = releaseFallbackId;
+      aliases = [externalId];
+    }
     const fixedVersions =
       sourceId === 'nodejs_rss' ? extractNodeFixedVersions(entry.title) : [];
 

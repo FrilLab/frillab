@@ -66,64 +66,89 @@ async function runScheduledCycle(env: WorkerEnv) {
       if (!advisory) continue;
       const rawSources = await repo.getRawAdvisoriesForCanonical(ep.canonicalId);
       const prompt = buildEditorialPrompt(advisory, rawSources);
-      const gen = await generateWithCacheAndBudget(repo, aiProvider, config.budget, {
-        episodeId: ep.episodeId,
-        prompt,
-      });
+      try {
+        const gen = await generateWithCacheAndBudget(repo, aiProvider, config.budget, {
+          episodeId: ep.episodeId,
+          prompt,
+        });
 
-      if (gen.status === 'deferred_budget') {
+        if (gen.status === 'deferred_budget') {
+          await transitionEpisodeState(
+            repo,
+            ep,
+            'deferred_budget',
+            'worker-cron',
+            gen.reason,
+          );
+          deferred.push(ep.episodeId);
+          break;
+        }
+
+        const parsed = parseManualEditorialJson(gen.response.rawText);
+        if (!parsed.valid || !parsed.record) {
+          await transitionEpisodeState(
+            repo,
+            ep,
+            'needs_revision',
+            'worker-cron',
+            `AI JSON schema error: ${parsed.errors.join('; ')}`,
+            {
+              lastError: parsed.errors.join('; ').slice(0, 500),
+            },
+          );
+          continue;
+        }
+
+        const draftedEp = await transitionEpisodeState(
+          repo,
+          ep,
+          'drafted',
+          'worker-cron',
+          `Drafted via ${gen.response.provider} (${gen.response.model}, cache=${gen.response.fromCache})`,
+          {
+            editorialRecord: parsed.record,
+            advisoryRevisionAtDraft: advisory.revision,
+            advisoryHashAtDraft: advisory.contentHash,
+            ownerApproved: false,
+            ownerApprovedAt: null,
+            ownerApprovedBy: null,
+            verificationReport: null,
+            projectJson: null,
+            youtubeMetadata: null,
+            renderedVideoPath: null,
+            thumbnailPath: null,
+            captionsSrtPath: null,
+            lastError: null,
+          },
+        );
+
+        const report = verifyEditorialRecordAgainstSources(
+          parsed.record,
+          advisory,
+          rawSources,
+        );
+        await transitionEpisodeState(
+          repo,
+          draftedEp,
+          report.passed && !report.requiresManualReview ? 'verified' : 'needs_review',
+          'worker-verifier',
+          report.passed
+            ? 'Automated source verification passed; awaiting owner approval.'
+            : `Verification issues: ${report.issues.map((i) => i.code).join(', ')}`,
+          { verificationReport: report },
+        );
+        drafted.push(ep.episodeId);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
         await transitionEpisodeState(
           repo,
           ep,
-          'deferred_budget',
+          'failed',
           'worker-cron',
-          gen.reason,
+          `Drafting failed: ${msg}`,
+          { lastError: msg.slice(0, 500) },
         );
-        deferred.push(ep.episodeId);
-        break;
       }
-
-      const parsed = parseManualEditorialJson(gen.response.rawText);
-      if (!parsed.valid || !parsed.record) {
-        await transitionEpisodeState(
-          repo,
-          ep,
-          'needs_revision',
-          'worker-cron',
-          `AI JSON schema error: ${parsed.errors.join('; ')}`,
-        );
-        continue;
-      }
-
-      const draftedEp = await transitionEpisodeState(
-        repo,
-        ep,
-        'drafted',
-        'worker-cron',
-        `Drafted via ${gen.response.provider} (${gen.response.model}, cache=${gen.response.fromCache})`,
-        {
-          editorialRecord: parsed.record,
-          advisoryRevisionAtDraft: advisory.revision,
-          advisoryHashAtDraft: advisory.contentHash,
-        },
-      );
-
-      const report = verifyEditorialRecordAgainstSources(
-        parsed.record,
-        advisory,
-        rawSources,
-      );
-      await transitionEpisodeState(
-        repo,
-        draftedEp,
-        report.passed && !report.requiresManualReview ? 'verified' : 'needs_review',
-        'worker-verifier',
-        report.passed
-          ? 'Automated source verification passed; awaiting owner approval.'
-          : `Verification issues: ${report.issues.map((i) => i.code).join(', ')}`,
-        { verificationReport: report },
-      );
-      drafted.push(ep.episodeId);
     }
   }
 
