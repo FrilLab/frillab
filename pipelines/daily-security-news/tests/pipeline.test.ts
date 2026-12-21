@@ -805,3 +805,119 @@ test('worker resumes deferred_budget and remaining selected episodes after daily
     await adapter.close();
   }
 });
+
+test('OSV collector processes more than 10 recent results and follows next_page_token without dropping older recent items', async () => {
+  const config = loadPipelineConfig({});
+  const makeVuln = (idx: number, modified: string) => ({
+    id: `GHSA-0000-0000-${String(idx).padStart(4, '0')}`,
+    summary: `Recent vuln #${idx}`,
+    modified,
+    published: modified,
+  });
+
+  const mockFetch = (async (_input: string | URL, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as {
+      package?: { name?: string };
+      page_token?: string;
+    };
+    if (body.package?.name === 'next') {
+      if (!body.page_token) {
+        const page1 = Array.from({ length: 10 }, (_, i) =>
+          makeVuln(i + 1, '2026-12-21T10:00:00Z'),
+        );
+        page1.push(makeVuln(11, '2026-12-20T09:00:00Z'));
+        return new Response(
+          JSON.stringify({ vulns: page1, next_page_token: 'page-2' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({ vulns: [makeVuln(12, '2026-12-19T08:00:00Z')] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return new Response(JSON.stringify({ vulns: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as unknown as typeof fetch;
+
+  const out = await collectOsv({ config, cursor: null, fetchImpl: mockFetch });
+  assert.equal(out.advisories.length, 12);
+  const ids = new Set(out.advisories.map((a) => a.externalId));
+  assert.ok(ids.has('GHSA-0000-0000-0011'));
+  assert.ok(ids.has('GHSA-0000-0000-0012'));
+  assert.equal(out.latestModifiedAt, '2026-12-21T10:00:00.000Z');
+});
+
+test('consolidating a published GHSA episode with an existing CVE episode never triggers a false source-withdrawal notice', async () => {
+  const { adapter, repo } = await createMemoryRepo();
+  try {
+    const config = loadPipelineConfig({ MAX_DAILY_TOPICS: '3' });
+
+    // 1. GHSA arrives first without CVE and gets published
+    await ingestNormalizedAdvisory(
+      repo,
+      makeSampleRaw({
+        sourceId: 'ghsa',
+        externalId: 'GHSA-PUB1-2222-3333',
+        trustTier: 'aggregator_verified',
+        aliases: ['GHSA-PUB1-2222-3333'],
+      }),
+    );
+    const selGhsa = await runDeterministicSelection(repo, config, {
+      targetDateKst: '2026-12-21',
+    });
+    const ghsaEp = selGhsa.selectedEpisodes[0]!;
+    await repo.updateEpisodeFields(ghsaEp.episodeId, {
+      state: 'published',
+      youtubeVideoId: 'YT_PUB_123',
+      publishedAt: new Date().toISOString(),
+    });
+
+    // 2. NVD arrives separately with CVE and gets selected (unpublished)
+    await ingestNormalizedAdvisory(
+      repo,
+      makeSampleRaw({
+        sourceId: 'nvd',
+        externalId: 'CVE-2026-909090',
+        trustTier: 'aggregator',
+        aliases: ['CVE-2026-909090'],
+      }),
+    );
+    const selCve = await runDeterministicSelection(repo, config, {
+      targetDateKst: '2026-12-21',
+    });
+    assert.equal(selCve.selectedEpisodes.length, 1);
+
+    // 3. GHSA later links CVE-2026-909090 -> published episode is reassociated to active CVE canonical
+    await ingestNormalizedAdvisory(
+      repo,
+      makeSampleRaw({
+        sourceId: 'ghsa',
+        externalId: 'GHSA-PUB1-2222-3333',
+        trustTier: 'aggregator_verified',
+        aliases: ['GHSA-PUB1-2222-3333', 'CVE-2026-909090'],
+      }),
+    );
+
+    const retainedPub = await repo.getEpisode(ghsaEp.episodeId);
+    assert.equal(retainedPub?.state, 'published');
+    assert.equal(retainedPub?.canonicalId, 'CVE-2026-909090');
+    assert.equal(retainedPub?.youtubeVideoId, 'YT_PUB_123');
+
+    // Update advisory hash to match current consolidated state and ensure NO false withdrawal notice
+    const cveCanonical = await repo.getCanonicalAdvisory('CVE-2026-909090');
+    assert.ok(cveCanonical);
+    assert.notEqual(cveCanonical.status, 'withdrawn');
+    await repo.updateEpisodeFields(ghsaEp.episodeId, {
+      advisoryHashAtDraft: cveCanonical.contentHash,
+    });
+
+    const corrections = await checkAdvisoriesForCorrections(repo);
+    assert.equal(corrections.flaggedCorrections.length, 0);
+    assert.equal((await repo.getEpisode(ghsaEp.episodeId))?.state, 'published');
+  } finally {
+    await adapter.close();
+  }
+});

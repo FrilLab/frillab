@@ -53,7 +53,7 @@ export async function checkAdvisoriesForCorrections(
     }
 
     const advisory = await repo.getCanonicalAdvisory(ep.canonicalId);
-    if (!advisory) continue;
+    if (!advisory || advisory.status === 'merged') continue;
 
     const withdrawn = advisory.status === 'withdrawn';
     const hashChanged =

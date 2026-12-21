@@ -33,11 +33,14 @@ export function verifyEditorialRecordAgainstSources(
     });
   }
 
-  if (advisory.status === 'withdrawn') {
+  if (advisory.status === 'withdrawn' || advisory.status === 'merged') {
     issues.push({
       level: 'error',
-      code: 'ADVISORY_WITHDRAWN',
-      message: 'Source advisory has been withdrawn; cannot approve for publication.',
+      code: advisory.status === 'merged' ? 'ADVISORY_MERGED' : 'ADVISORY_WITHDRAWN',
+      message:
+        advisory.status === 'merged'
+          ? 'Source advisory was consolidated into another canonical record; cannot approve duplicate.'
+          : 'Source advisory has been withdrawn; cannot approve for publication.',
     });
   }
 

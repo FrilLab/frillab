@@ -44,13 +44,16 @@ export function scoreAdvisoryDeterministically(
 ): ScoredCandidate {
   const reasons: string[] = [];
 
-  if (advisory.status === 'withdrawn') {
+  if (advisory.status === 'withdrawn' || advisory.status === 'merged') {
     return {
       advisory,
       score: 0,
       reasons: [],
       eligible: false,
-      skipReason: 'Advisory is withdrawn',
+      skipReason:
+        advisory.status === 'merged'
+          ? 'Advisory was consolidated into another canonical record'
+          : 'Advisory is withdrawn',
     };
   }
 

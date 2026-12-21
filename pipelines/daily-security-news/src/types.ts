@@ -19,7 +19,7 @@ export type SeverityLevel =
   | 'LOW'
   | 'UNKNOWN';
 
-export type AdvisoryStatus = 'active' | 'updated' | 'withdrawn';
+export type AdvisoryStatus = 'active' | 'updated' | 'withdrawn' | 'merged';
 
 export type EpisodeState =
   | 'collected'

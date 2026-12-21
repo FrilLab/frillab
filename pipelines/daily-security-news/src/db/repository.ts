@@ -151,8 +151,37 @@ export class PipelineRepository {
     }
 
     if (winnerEp && loserEp) {
-      // Both already had episodes: keep the winner episode, reject the duplicate loser episode,
-      // and mark loser canonical withdrawn so deterministic selection never picks it again.
+      if (loserEp.state === 'published' && winnerEp.state !== 'published') {
+        // Reassociate the retained published episode with the active winning canonical advisory
+        // and drop the unpublished duplicate episode so real future updates track the publication.
+        await this.db.run(
+          'DELETE FROM episodes WHERE episode_id = ?',
+          [winnerEp.episodeId],
+        );
+        await this.db.run(
+          'UPDATE episodes SET canonical_id = ?, updated_at = ? WHERE episode_id = ?',
+          [winnerId, nowIso(), loserEp.episodeId],
+        );
+        await this.recordEpisodeEvent(
+          loserEp.episodeId,
+          loserEp.state,
+          loserEp.state,
+          'alias-normalizer',
+          `Reassociated published episode from ${loserId} to ${winnerId}; removed unpublished duplicate episode ${winnerEp.episodeId}`,
+        );
+        await this.db.run(
+          'UPDATE correction_notices SET canonical_id = ? WHERE canonical_id = ?',
+          [winnerId, loserId],
+        );
+        await this.db.run(
+          'DELETE FROM canonical_advisories WHERE canonical_id = ?',
+          [loserId],
+        );
+        return;
+      }
+
+      // Otherwise keep winnerEp on winnerId, reject unpublished duplicate loserEp,
+      // and mark loser canonical as 'merged' (distinct from source 'withdrawn').
       if (loserEp.state !== 'rejected' && loserEp.state !== 'published') {
         await this.db.run(
           'UPDATE episodes SET state = ?, last_error = ?, updated_at = ? WHERE episode_id = ?',
@@ -173,7 +202,7 @@ export class PipelineRepository {
       }
       await this.db.run(
         'UPDATE canonical_advisories SET status = ?, last_collected_at = ? WHERE canonical_id = ?',
-        ['withdrawn', nowIso(), loserId],
+        ['merged', nowIso(), loserId],
       );
       return;
     }
