@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  "name": "frillab-security-news-collector",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "SCHEDULE_TIMEZONE": "Asia/Seoul",
+    "AI_PROVIDER": "manual-json",
+    "AI_FREE_TIER_ONLY": "true",
+    "AI_MAX_DAILY_REQUESTS": "10",
+    "AI_MAX_DAILY_INPUT_TOKENS": "40000",
+    "AI_MAX_DAILY_OUTPUT_TOKENS": "12000",
+    "MAX_DAILY_TOPICS": "3",
+    "MIN_RELEVANCE_SCORE": "55",
+    "COLLECTOR_MAX_PAGES_PER_SOURCE": "2",
+    "YOUTUBE_AUTO_PUBLISH": "false"
+  },
+  // NOTE: Provision the D1 database and replace database_id only after owner authorization.
+  // Live Cron Triggers are intentionally omitted from active deployment until authorized:
+  // Recommended KST schedule (07:00 KST and 19:00 KST -> 22:00 UTC and 10:00 UTC):
+  // "triggers": { "crons": ["0 22 * * *", "0 10 * * *"] }
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "frillab-security-news",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

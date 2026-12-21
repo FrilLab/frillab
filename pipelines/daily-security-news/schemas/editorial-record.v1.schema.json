@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://frillab.com/schemas/editorial-record.v1.schema.json",
+  "title": "FrilLab Security News Editorial Record v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "canonicalId",
+    "category",
+    "headlineKo",
+    "whatHappened",
+    "affectedProduct",
+    "whyItMatters",
+    "confirmedAffectedVersions",
+    "confirmedRemediation",
+    "developerChecklist",
+    "officialSources",
+    "uncertainties",
+    "claims",
+    "koreanScript",
+    "aiDisclosure"
+  ],
+  "properties": {
+    "schemaVersion": { "const": "editorial-record/v1" },
+    "canonicalId": { "type": "string", "minLength": 3 },
+    "category": {
+      "type": "string",
+      "enum": [
+        "nodejs_npm",
+        "react_nextjs_js_ts",
+        "java_spring",
+        "docker_cloud",
+        "github_supply_chain",
+        "postgres_redis_devtools"
+      ]
+    },
+    "headlineKo": { "type": "string", "minLength": 8, "maxLength": 70 },
+    "whatHappened": { "type": "string", "minLength": 20 },
+    "affectedProduct": { "type": "string", "minLength": 2 },
+    "whyItMatters": { "type": "string", "minLength": 20 },
+    "confirmedAffectedVersions": { "type": "string", "minLength": 2 },
+    "confirmedRemediation": { "type": "string", "minLength": 5 },
+    "developerChecklist": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 4,
+      "items": { "type": "string", "minLength": 5 }
+    },
+    "officialSources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "url", "trustTier"],
+        "properties": {
+          "label": { "type": "string", "minLength": 2 },
+          "url": { "type": "string", "format": "uri" },
+          "trustTier": {
+            "type": "string",
+            "enum": ["vendor", "aggregator_verified", "aggregator", "enrichment"]
+          }
+        }
+      }
+    },
+    "uncertainties": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 4 }
+    },
+    "claims": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["claim", "evidenceQuote", "sourceUrl", "verificationStatus"],
+        "properties": {
+          "claim": { "type": "string", "minLength": 5 },
+          "evidenceQuote": { "type": "string", "minLength": 5 },
+          "sourceUrl": { "type": "string", "format": "uri" },
+          "verificationStatus": {
+            "type": "string",
+            "enum": ["confirmed", "uncertain", "disputed"]
+          }
+        }
+      }
+    },
+    "koreanScript": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["estimatedSeconds", "segments"],
+      "properties": {
+        "estimatedSeconds": { "type": "number", "minimum": 30, "maximum": 60 },
+        "segments": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 7,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "role", "onScreenTitle", "onScreenBullets", "narrationKo", "targetSeconds"],
+            "properties": {
+              "id": { "type": "string", "minLength": 2 },
+              "role": {
+                "type": "string",
+                "enum": ["hook", "what_happened", "why_it_matters", "remediation", "checklist", "outro"]
+              },
+              "onScreenTitle": { "type": "string", "minLength": 2, "maxLength": 42 },
+              "onScreenBullets": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 3,
+                "items": { "type": "string", "minLength": 2, "maxLength": 90 }
+              },
+              "narrationKo": { "type": "string", "minLength": 10, "maxLength": 280 },
+              "targetSeconds": { "type": "number", "minimum": 3, "maximum": 16 }
+            }
+          }
+        }
+      }
+    },
+    "aiDisclosure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["assistedScript", "syntheticVoice", "containsAlteredRealisticMedia", "disclosureTextKo"],
+      "properties": {
+        "assistedScript": { "type": "boolean" },
+        "syntheticVoice": { "type": "boolean" },
+        "containsAlteredRealisticMedia": { "type": "boolean" },
+        "disclosureTextKo": { "type": "string", "minLength": 5 }
+      }
+    }
+  }
+}

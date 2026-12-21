@@ -1,0 +1,105 @@
+{
+  "sources": {
+    "ghsa": {
+      "enabled": true,
+      "name": "GitHub Security Advisories",
+      "type": "api",
+      "endpoint": "https://api.github.com/advisories",
+      "trustTier": "aggregator_verified",
+      "ecosystems": ["npm", "maven", "go", "pip", "actions"],
+      "perPage": 30,
+      "maxPagesPerRun": 2
+    },
+    "nvd": {
+      "enabled": true,
+      "name": "NIST National Vulnerability Database (NVD 2.0)",
+      "type": "api",
+      "endpoint": "https://services.nvd.nist.gov/rest/json/cves/2.0",
+      "trustTier": "aggregator",
+      "resultsPerPage": 40,
+      "maxPagesPerRun": 2,
+      "lookbackDaysInitial": 7
+    },
+    "osv": {
+      "enabled": true,
+      "name": "OSV.dev Vulnerability Database",
+      "type": "api",
+      "endpoint": "https://api.osv.dev/v1/query",
+      "vulnEndpoint": "https://api.osv.dev/v1/vulns",
+      "trustTier": "aggregator_verified",
+      "watchlist": [
+        { "ecosystem": "npm", "name": "next", "category": "react_nextjs_js_ts" },
+        { "ecosystem": "npm", "name": "react", "category": "react_nextjs_js_ts" },
+        { "ecosystem": "npm", "name": "vite", "category": "react_nextjs_js_ts" },
+        { "ecosystem": "npm", "name": "express", "category": "nodejs_npm" },
+        { "ecosystem": "npm", "name": "axios", "category": "nodejs_npm" },
+        { "ecosystem": "npm", "name": "undici", "category": "nodejs_npm" },
+        { "ecosystem": "Maven", "name": "org.springframework:spring-core", "category": "java_spring" },
+        { "ecosystem": "Maven", "name": "org.springframework.security:spring-security-core", "category": "java_spring" }
+      ]
+    },
+    "nodejs_rss": {
+      "enabled": true,
+      "name": "Node.js Official Vulnerability Reports",
+      "type": "rss",
+      "endpoint": "https://nodejs.org/en/feed/vulnerability.xml",
+      "trustTier": "vendor",
+      "defaultCategory": "nodejs_npm"
+    },
+    "spring_rss": {
+      "enabled": true,
+      "name": "Spring Official Security Advisories",
+      "type": "rss",
+      "endpoint": "https://spring.io/security.atom",
+      "trustTier": "vendor",
+      "defaultCategory": "java_spring"
+    },
+    "kubernetes_cve": {
+      "enabled": true,
+      "name": "Kubernetes Official CVE Feed",
+      "type": "json",
+      "endpoint": "https://kubernetes.io/docs/reference/issues-security/official-cve-feed/index.json",
+      "trustTier": "vendor",
+      "defaultCategory": "docker_cloud"
+    },
+    "cisa_kev": {
+      "enabled": true,
+      "name": "CISA Known Exploited Vulnerabilities Catalog",
+      "type": "json",
+      "endpoint": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+      "trustTier": "enrichment"
+    }
+  },
+  "categories": [
+    {
+      "id": "nodejs_npm",
+      "labelKo": "Node.js / npm",
+      "keywords": ["node.js", "nodejs", "npm", "undici", "express", "fastify", "pnpm", "yarn", "v8", "libuv", "axios", "tar", "semver", "jsonwebtoken", "ws"]
+    },
+    {
+      "id": "react_nextjs_js_ts",
+      "labelKo": "React / Next.js / JS·TS",
+      "keywords": ["react", "next.js", "nextjs", "vite", "typescript", "webpack", "esbuild", "rollup", "remix", "astro", "svelte", "angular", "vue", "nuxt", "rsc", "react-server-dom"]
+    },
+    {
+      "id": "java_spring",
+      "labelKo": "Java / Spring",
+      "keywords": ["spring", "spring boot", "spring security", "spring framework", "spring cloud", "spring integration", "tomcat", "netty", "jackson", "logback", "log4j", "jdk", "openjdk", "maven", "gradle"]
+    },
+    {
+      "id": "docker_cloud",
+      "labelKo": "Docker / 클라우드 인프라",
+      "keywords": ["docker", "containerd", "runc", "kubernetes", "k8s", "helm", "envoy", "nginx", "caddy", "traefik", "terraform", "aws", "gcp", "cloudflare", "istio", "openssl"]
+    },
+    {
+      "id": "github_supply_chain",
+      "labelKo": "GitHub / 소프트웨어 공급망",
+      "keywords": ["github actions", "github", "git", "supply chain", "typosquat", "dependency confusion", "sigstore", "slsa", "sbom", "lockfile", "runner", "workflow", "ci/cd", "artifact"]
+    },
+    {
+      "id": "postgres_redis_devtools",
+      "labelKo": "PostgreSQL / Redis / 개발 도구",
+      "keywords": ["postgresql", "postgres", "redis", "valkey", "sqlite", "mysql", "mariadb", "mongodb", "kafka", "elasticsearch", "vscode", "vs code", "chrome", "chromium", "curl", "openssh"]
+    }
+  ]
+}

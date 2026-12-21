@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://frillab.com/schemas/frilremotion-project.v1.schema.json",
+  "title": "FrilRemotion Project JSON Contract v1 (News-Agnostic Consumer Schema)",
+  "description": "Reusable project JSON contract consumed by FrilRemotion-compatible compositions. Keeps channel and news-specific logic in consumer projects outside FrilRemotion core.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "meta", "brand", "assets", "audio", "scenes", "captions", "credits"],
+  "properties": {
+    "schemaVersion": { "const": "frilremotion.project/v1" },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["projectId", "title", "locale", "aspectRatio", "width", "height", "fps", "durationInFrames"],
+      "properties": {
+        "projectId": { "type": "string", "minLength": 3 },
+        "title": { "type": "string", "minLength": 3 },
+        "subtitle": { "type": "string" },
+        "locale": { "type": "string", "enum": ["ko-KR", "en-US"] },
+        "aspectRatio": { "type": "string", "enum": ["9:16", "16:9", "1:1"] },
+        "width": { "type": "integer", "minimum": 360 },
+        "height": { "type": "integer", "minimum": 360 },
+        "fps": { "type": "integer", "minimum": 24, "maximum": 60 },
+        "durationInFrames": { "type": "integer", "minimum": 150, "maximum": 7200 },
+        "editorialRecordHash": { "type": "string", "minLength": 16 },
+        "createdAt": { "type": "string" }
+      }
+    },
+    "brand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "primaryColor", "accentColor", "backgroundColor", "surfaceColor", "textColor", "mutedTextColor", "fontSans", "fontMono"],
+      "properties": {
+        "name": { "type": "string" },
+        "tagline": { "type": "string" },
+        "primaryColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "accentColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "backgroundColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "surfaceColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "textColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "mutedTextColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "fontSans": { "type": "string" },
+        "fontMono": { "type": "string" }
+      }
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["slot", "assetId", "sourceKind", "mimeType", "path", "license", "sha256"],
+        "properties": {
+          "slot": { "type": "string" },
+          "assetId": { "type": "string" },
+          "sourceKind": { "type": "string", "enum": ["frilassets-reviewed", "local-fallback-svg", "consumer-local"] },
+          "mimeType": { "type": "string" },
+          "path": { "type": "string" },
+          "license": { "type": "string" },
+          "sha256": { "type": "string" },
+          "followupRequired": { "type": "boolean" },
+          "followupNote": { "type": "string" }
+        }
+      }
+    },
+    "audio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tracks"],
+      "properties": {
+        "tracks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "kind", "path", "startFrame", "volume", "origin"],
+            "properties": {
+              "id": { "type": "string" },
+              "kind": { "type": "string", "enum": ["narration", "bed", "sfx"] },
+              "path": { "type": "string" },
+              "startFrame": { "type": "integer", "minimum": 0 },
+              "durationInFrames": { "type": "integer", "minimum": 1 },
+              "volume": { "type": "number", "minimum": 0, "maximum": 1 },
+              "origin": { "type": "string", "enum": ["prepared-audio", "external-tts", "local-tts", "none"] }
+            }
+          }
+        }
+      }
+    },
+    "scenes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "template", "startFrame", "durationInFrames", "badge", "heading", "bullets", "transition"],
+        "properties": {
+          "id": { "type": "string" },
+          "template": {
+            "type": "string",
+            "enum": ["title-hook", "fact-card", "impact-card", "remediation-card", "checklist-card", "source-outro"]
+          },
+          "startFrame": { "type": "integer", "minimum": 0 },
+          "durationInFrames": { "type": "integer", "minimum": 15 },
+          "badge": { "type": "string" },
+          "heading": { "type": "string" },
+          "subheading": { "type": "string" },
+          "bullets": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "callout": { "type": "string" },
+          "iconSlot": { "type": "string" },
+          "backgroundSlot": { "type": "string" },
+          "transition": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["enterFrames", "exitFrames"],
+            "properties": {
+              "enterFrames": { "type": "integer", "minimum": 0, "maximum": 30 },
+              "exitFrames": { "type": "integer", "minimum": 0, "maximum": 30 }
+            }
+          }
+        }
+      }
+    },
+    "captions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["index", "startMs", "endMs", "startFrame", "endFrame", "text"],
+        "properties": {
+          "index": { "type": "integer", "minimum": 1 },
+          "startMs": { "type": "integer", "minimum": 0 },
+          "endMs": { "type": "integer", "minimum": 1 },
+          "startFrame": { "type": "integer", "minimum": 0 },
+          "endFrame": { "type": "integer", "minimum": 1 },
+          "text": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "credits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sources", "disclosure"],
+      "properties": {
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "url"],
+            "properties": {
+              "label": { "type": "string" },
+              "url": { "type": "string" }
+            }
+          }
+        },
+        "disclosure": { "type": "string" }
+      }
+    }
+  }
+}
