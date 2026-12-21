@@ -921,3 +921,99 @@ test('consolidating a published GHSA episode with an existing CVE episode never 
     await adapter.close();
   }
 });
+
+test('merge preserves a winning episode with publication history in correction_required and monitors retained merged publications for future withdrawals', async () => {
+  const { adapter, repo } = await createMemoryRepo();
+  try {
+    const config = loadPipelineConfig({ MAX_DAILY_TOPICS: '3' });
+
+    // 1. GHSA arrives first and is published (live video YT_GHSA_LIVE)
+    await ingestNormalizedAdvisory(
+      repo,
+      makeSampleRaw({
+        sourceId: 'ghsa',
+        externalId: 'GHSA-LIVE-1111-2222',
+        trustTier: 'aggregator_verified',
+        aliases: ['GHSA-LIVE-1111-2222'],
+      }),
+    );
+    const selGhsa = await runDeterministicSelection(repo, config, {
+      targetDateKst: '2026-12-21',
+    });
+    const ghsaEp = selGhsa.selectedEpisodes[0]!;
+    await repo.updateEpisodeFields(ghsaEp.episodeId, {
+      state: 'published',
+      youtubeVideoId: 'YT_GHSA_LIVE',
+      publishedAt: '2026-12-21T01:00:00.000Z',
+    });
+
+    // 2. NVD arrives separately with CVE, is also published (YT_CVE_LIVE), and later enters correction_required
+    await ingestNormalizedAdvisory(
+      repo,
+      makeSampleRaw({
+        sourceId: 'nvd',
+        externalId: 'CVE-2026-818181',
+        trustTier: 'aggregator',
+        aliases: ['CVE-2026-818181'],
+      }),
+    );
+    const selCve = await runDeterministicSelection(repo, config, {
+      targetDateKst: '2026-12-21',
+    });
+    const cveEp = selCve.selectedEpisodes[0]!;
+    await repo.updateEpisodeFields(cveEp.episodeId, {
+      state: 'correction_required',
+      youtubeVideoId: 'YT_CVE_LIVE',
+      publishedAt: '2026-12-21T02:00:00.000Z',
+    });
+
+    // 3. GHSA links CVE-2026-818181 -> MUST preserve BOTH live publications (never delete winner in correction_required!)
+    await ingestNormalizedAdvisory(
+      repo,
+      makeSampleRaw({
+        sourceId: 'ghsa',
+        externalId: 'GHSA-LIVE-1111-2222',
+        trustTier: 'aggregator_verified',
+        aliases: ['GHSA-LIVE-1111-2222', 'CVE-2026-818181'],
+      }),
+    );
+
+    const winnerAfterMerge = await repo.getEpisode(cveEp.episodeId);
+    const loserAfterMerge = await repo.getEpisode(ghsaEp.episodeId);
+    assert.ok(winnerAfterMerge, 'Winner publication in correction_required must NOT be deleted');
+    assert.equal(winnerAfterMerge?.youtubeVideoId, 'YT_CVE_LIVE');
+    assert.ok(loserAfterMerge, 'Retained published loser episode must remain intact');
+    assert.equal(loserAfterMerge?.youtubeVideoId, 'YT_GHSA_LIVE');
+    assert.equal((await repo.getCanonicalAdvisory('GHSA-LIVE-1111-2222'))?.status, 'merged');
+
+    // Align loser's draft hash to current consolidated advisory hash -> no false withdrawal while active
+    const activeWinner = await repo.resolveActiveCanonicalAdvisory('GHSA-LIVE-1111-2222');
+    assert.equal(activeWinner?.canonicalId, 'CVE-2026-818181');
+    await repo.updateEpisodeFields(ghsaEp.episodeId, {
+      advisoryHashAtDraft: activeWinner!.contentHash,
+    });
+    const noFalseCorrections = await checkAdvisoriesForCorrections(repo);
+    assert.equal(noFalseCorrections.flaggedCorrections.length, 0);
+
+    // 4. Genuine source withdrawal on CVE-2026-818181 MUST still flag the retained merged live publication!
+    await ingestNormalizedAdvisory(
+      repo,
+      makeSampleRaw({
+        sourceId: 'nvd',
+        externalId: 'CVE-2026-818181',
+        trustTier: 'aggregator',
+        status: 'withdrawn',
+        aliases: ['CVE-2026-818181'],
+        modifiedAt: new Date(Date.now() + 60_000).toISOString(),
+      }),
+    );
+    const genuineCorrections = await checkAdvisoriesForCorrections(repo);
+    assert.ok(
+      genuineCorrections.flaggedCorrections.some((c) => c.episodeId === ghsaEp.episodeId),
+      'Retained merged publication must receive genuine withdrawal correction notice',
+    );
+    assert.equal((await repo.getEpisode(ghsaEp.episodeId))?.state, 'correction_required');
+  } finally {
+    await adapter.close();
+  }
+});

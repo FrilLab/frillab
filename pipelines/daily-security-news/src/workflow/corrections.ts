@@ -1,4 +1,7 @@
-import type { PipelineRepository } from '../db/repository.ts';
+import {
+  isEpisodeEverPublished,
+  type PipelineRepository,
+} from '../db/repository.ts';
 import type { CanonicalAdvisory, EpisodeRow } from '../types.ts';
 import { transitionEpisodeState } from './state-machine.ts';
 
@@ -52,8 +55,18 @@ export async function checkAdvisoriesForCorrections(
       continue;
     }
 
-    const advisory = await repo.getCanonicalAdvisory(ep.canonicalId);
-    if (!advisory || advisory.status === 'merged') continue;
+    const directAdvisory = await repo.getCanonicalAdvisory(ep.canonicalId);
+    if (!directAdvisory) continue;
+
+    // For retained published episodes whose canonical record was consolidated ('merged'),
+    // resolve the active winning canonical advisory so genuine future updates/withdrawals
+    // still trigger corrections without creating false withdrawal notices.
+    let advisory: CanonicalAdvisory | null = directAdvisory;
+    if (directAdvisory.status === 'merged') {
+      if (!isEpisodeEverPublished(ep)) continue;
+      advisory = await repo.resolveActiveCanonicalAdvisory(ep.canonicalId);
+      if (!advisory || advisory.status === 'merged') continue;
+    }
 
     const withdrawn = advisory.status === 'withdrawn';
     const hashChanged =

@@ -24,6 +24,14 @@ function parseJson<T>(raw: unknown, fallback: T): T {
   }
 }
 
+export function isEpisodeEverPublished(ep: EpisodeRow): boolean {
+  return (
+    ep.state === 'published' ||
+    ep.youtubeVideoId !== null ||
+    ep.publishedAt !== null
+  );
+}
+
 export class PipelineRepository {
   private readonly db: DbAdapter;
 
@@ -120,7 +128,9 @@ export class PipelineRepository {
   async mergeCanonicalAdvisory(winnerId: string, loserId: string): Promise<void> {
     if (winnerId === loserId) return;
 
-    // Move all raw advisories and aliases from loser to winner
+    const now = nowIso();
+    // Move all raw advisories and aliases from loser to winner, and ensure
+    // loserId itself resolves to winnerId for future merge-target lookup.
     await this.db.run(
       'UPDATE raw_advisories SET canonical_id = ? WHERE canonical_id = ?',
       [winnerId, loserId],
@@ -128,6 +138,12 @@ export class PipelineRepository {
     await this.db.run(
       'UPDATE advisory_aliases SET canonical_id = ? WHERE canonical_id = ?',
       [winnerId, loserId],
+    );
+    await this.db.run(
+      `INSERT INTO advisory_aliases (alias, canonical_id, created_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(alias) DO UPDATE SET canonical_id = excluded.canonical_id`,
+      [loserId, winnerId, now],
     );
 
     const winnerEp = await this.getEpisodeByCanonicalId(winnerId);
@@ -137,7 +153,7 @@ export class PipelineRepository {
       // Transfer existing episode and correction notices to winner canonical ID
       await this.db.run(
         'UPDATE episodes SET canonical_id = ?, updated_at = ? WHERE episode_id = ?',
-        [winnerId, nowIso(), loserEp.episodeId],
+        [winnerId, now, loserEp.episodeId],
       );
       await this.db.run(
         'UPDATE correction_notices SET canonical_id = ? WHERE canonical_id = ?',
@@ -151,7 +167,10 @@ export class PipelineRepository {
     }
 
     if (winnerEp && loserEp) {
-      if (loserEp.state === 'published' && winnerEp.state !== 'published') {
+      const winnerPublished = isEpisodeEverPublished(winnerEp);
+      const loserPublished = isEpisodeEverPublished(loserEp);
+
+      if (loserPublished && !winnerPublished) {
         // Reassociate the retained published episode with the active winning canonical advisory
         // and drop the unpublished duplicate episode so real future updates track the publication.
         await this.db.run(
@@ -160,7 +179,7 @@ export class PipelineRepository {
         );
         await this.db.run(
           'UPDATE episodes SET canonical_id = ?, updated_at = ? WHERE episode_id = ?',
-          [winnerId, nowIso(), loserEp.episodeId],
+          [winnerId, now, loserEp.episodeId],
         );
         await this.recordEpisodeEvent(
           loserEp.episodeId,
@@ -180,15 +199,15 @@ export class PipelineRepository {
         return;
       }
 
-      // Otherwise keep winnerEp on winnerId, reject unpublished duplicate loserEp,
-      // and mark loser canonical as 'merged' (distinct from source 'withdrawn').
-      if (loserEp.state !== 'rejected' && loserEp.state !== 'published') {
+      // Otherwise keep winnerEp on winnerId, reject loserEp ONLY if it has never been published,
+      // and mark loser canonical as 'merged' (distinct from source 'withdrawn', resolvable via advisory_aliases).
+      if (!loserPublished && loserEp.state !== 'rejected') {
         await this.db.run(
           'UPDATE episodes SET state = ?, last_error = ?, updated_at = ? WHERE episode_id = ?',
           [
             'rejected',
             `Duplicate canonical advisory merged into ${winnerId}`,
-            nowIso(),
+            now,
             loserEp.episodeId,
           ],
         );
@@ -202,7 +221,7 @@ export class PipelineRepository {
       }
       await this.db.run(
         'UPDATE canonical_advisories SET status = ?, last_collected_at = ? WHERE canonical_id = ?',
-        ['merged', nowIso(), loserId],
+        ['merged', now, loserId],
       );
       return;
     }
@@ -216,6 +235,23 @@ export class PipelineRepository {
       'DELETE FROM canonical_advisories WHERE canonical_id = ?',
       [loserId],
     );
+  }
+
+  async resolveActiveCanonicalAdvisory(
+    canonicalId: string,
+  ): Promise<CanonicalAdvisory | null> {
+    const visited = new Set<string>();
+    let currentId = canonicalId;
+    while (!visited.has(currentId)) {
+      visited.add(currentId);
+      const advisory = await this.getCanonicalAdvisory(currentId);
+      if (!advisory) return null;
+      if (advisory.status !== 'merged') return advisory;
+      const targetId = await this.findCanonicalIdByAliases([advisory.canonicalId]);
+      if (!targetId || targetId === currentId) return advisory;
+      currentId = targetId;
+    }
+    return null;
   }
 
   async upsertRawAdvisory(
