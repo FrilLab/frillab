@@ -130,8 +130,22 @@ export async function ingestNormalizedAdvisory(
   const aliases = Array.from(
     new Set([raw.externalId, ...raw.aliases].map(normalizeAlias).filter(Boolean)),
   );
-  const existingCanonicalId = await repo.findCanonicalIdByAliases(aliases);
-  const canonicalId = existingCanonicalId ?? choosePreferredCanonicalId(aliases);
+  const matchedCanonicalIds = await repo.findCanonicalIdsByAliases(aliases);
+  const canonicalId = choosePreferredCanonicalId([
+    ...matchedCanonicalIds,
+    ...aliases,
+  ]);
+
+  // Preserve metadata from all existing canonical records that are being consolidated
+  const existingCanonicals: CanonicalAdvisory[] = [];
+  for (const id of Array.from(new Set([canonicalId, ...matchedCanonicalIds]))) {
+    const found = await repo.getCanonicalAdvisory(id);
+    if (found) existingCanonicals.push(found);
+  }
+  const existingCanonical =
+    existingCanonicals.find((c) => c.canonicalId === canonicalId) ??
+    existingCanonicals[0] ??
+    null;
 
   const rawHash = await sha256Hex(
     stableStringify({
@@ -147,6 +161,46 @@ export async function ingestNormalizedAdvisory(
     }),
   );
 
+  // Ensure the winning canonical row exists before re-pointing FKs from merged losers
+  if (
+    matchedCanonicalIds.some((id) => id !== canonicalId) &&
+    !(await repo.getCanonicalAdvisory(canonicalId))
+  ) {
+    await repo.upsertCanonicalAdvisory({
+      canonicalId,
+      primarySourceId: raw.sourceId,
+      title: raw.title,
+      summary: raw.summary,
+      primaryUrl: raw.url,
+      severity: raw.severity,
+      cvssScore: raw.cvssScore ?? null,
+      isKev: existingCanonicals.some((c) => c.isKev),
+      kevDueDate: existingCanonicals.find((c) => c.kevDueDate)?.kevDueDate ?? null,
+      status: raw.status,
+      categories: [],
+      affectedProducts: [],
+      affectedVersions: raw.affectedVersions,
+      fixedVersions: raw.fixedVersions,
+      sourceUrls: [],
+      aliases,
+      conflictFlag: false,
+      conflictNotes: [],
+      sourceCount: 1,
+      revision: 1,
+      contentHash: rawHash,
+      publishedAt: raw.publishedAt,
+      modifiedAt: raw.modifiedAt,
+      firstCollectedAt: raw.collectedAt,
+      lastCollectedAt: raw.collectedAt,
+    });
+  }
+
+  for (const loserId of matchedCanonicalIds) {
+    if (loserId !== canonicalId) {
+      await repo.mergeCanonicalAdvisory(canonicalId, loserId);
+    }
+  }
+
   const { isNew: isNewRaw } = await repo.upsertRawAdvisory(
     canonicalId,
     { ...raw, aliases },
@@ -154,7 +208,6 @@ export async function ingestNormalizedAdvisory(
   );
 
   const allRaws = await repo.getRawAdvisoriesForCanonical(canonicalId);
-  const existingCanonical = await repo.getCanonicalAdvisory(canonicalId);
 
   // Sort by trust tier descending (vendor advisories win for product-specific remediation), then recency
   const sortedRaws = [...allRaws].sort((a, b) => {
@@ -178,7 +231,13 @@ export async function ingestNormalizedAdvisory(
     sortedRaws.find((r) => typeof r.cvssScore === 'number')?.cvssScore ?? null;
 
   const allAliases = Array.from(
-    new Set([canonicalId, ...sortedRaws.flatMap((r) => r.aliases)].map(normalizeAlias)),
+    new Set(
+      [
+        canonicalId,
+        ...sortedRaws.flatMap((r) => r.aliases),
+        ...existingCanonicals.flatMap((c) => c.aliases),
+      ].map(normalizeAlias),
+    ),
   );
 
   const affectedProducts = Array.from(
@@ -218,8 +277,10 @@ export async function ingestNormalizedAdvisory(
       });
     }
   }
-  for (const s of existingCanonical?.sourceUrls ?? []) {
-    if (!sourceUrlMap.has(s.url)) sourceUrlMap.set(s.url, s);
+  for (const existing of existingCanonicals) {
+    for (const s of existing.sourceUrls) {
+      if (!sourceUrlMap.has(s.url)) sourceUrlMap.set(s.url, s);
+    }
   }
 
   const anyWithdrawn = sortedRaws.some((r) => r.status === 'withdrawn');
@@ -253,8 +314,12 @@ export async function ingestNormalizedAdvisory(
     }),
   );
 
+  const mergedMultipleCanonicals = matchedCanonicalIds.some(
+    (id) => id !== canonicalId,
+  );
   const changedFromPrevious =
-    existingCanonical !== null && existingCanonical.contentHash !== canonicalHash;
+    mergedMultipleCanonicals ||
+    (existingCanonical !== null && existingCanonical.contentHash !== canonicalHash);
 
   const status: AdvisoryStatus = anyWithdrawn
     ? 'withdrawn'
@@ -262,11 +327,22 @@ export async function ingestNormalizedAdvisory(
       ? 'updated'
       : 'active';
 
-  const revision = existingCanonical
-    ? changedFromPrevious
-      ? existingCanonical.revision + 1
-      : existingCanonical.revision
-    : 1;
+  const maxExistingRevision = existingCanonicals.reduce(
+    (max, c) => Math.max(max, c.revision),
+    0,
+  );
+  const revision =
+    maxExistingRevision > 0
+      ? changedFromPrevious
+        ? maxExistingRevision + 1
+        : maxExistingRevision
+      : 1;
+
+  const earliestCollectedAt =
+    existingCanonicals
+      .map((c) => c.firstCollectedAt)
+      .filter(Boolean)
+      .sort()[0] ?? raw.collectedAt;
 
   const advisory: CanonicalAdvisory = {
     canonicalId,
@@ -276,8 +352,8 @@ export async function ingestNormalizedAdvisory(
     primaryUrl: primary.url,
     severity,
     cvssScore,
-    isKev: existingCanonical?.isKev ?? false,
-    kevDueDate: existingCanonical?.kevDueDate ?? null,
+    isKev: existingCanonicals.some((c) => c.isKev),
+    kevDueDate: existingCanonicals.find((c) => c.kevDueDate)?.kevDueDate ?? null,
     status,
     categories,
     affectedProducts,
@@ -292,7 +368,7 @@ export async function ingestNormalizedAdvisory(
     contentHash: canonicalHash,
     publishedAt,
     modifiedAt,
-    firstCollectedAt: existingCanonical?.firstCollectedAt ?? raw.collectedAt,
+    firstCollectedAt: earliestCollectedAt,
     lastCollectedAt: raw.collectedAt,
   };
 

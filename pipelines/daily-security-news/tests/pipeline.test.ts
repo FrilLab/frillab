@@ -23,6 +23,8 @@ import { evaluateYouTubeUploadGuards } from '../src/publish/youtube.ts';
 import { generateYouTubeMetadata } from '../src/publish/metadata.ts';
 import { collectVendorRss } from '../src/collectors/rss.ts';
 import { collectGhsa } from '../src/collectors/ghsa.ts';
+import { collectOsv } from '../src/collectors/osv.ts';
+import { draftPendingEpisodes } from '../src/worker/index.ts';
 import { sha256Hex, stableStringify } from '../src/lib/hash.ts';
 import type { EditorialRecord, RawAdvisoryInput } from '../src/types.ts';
 
@@ -624,5 +626,182 @@ test('verifier rejects fabricated version numbers inside video narration and bul
   } finally {
     await adapter.close();
     rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('alias consolidation merges previously separate GHSA and NVD canonical records and transfers episode cleanly', async () => {
+  const { adapter, repo } = await createMemoryRepo();
+  try {
+    const config = loadPipelineConfig({});
+
+    // 1. GHSA arrives first without a CVE -> creates canonical GHSA-aaaa-bbbb-cccc
+    const ghsaInitial = makeSampleRaw({
+      sourceId: 'ghsa',
+      externalId: 'GHSA-AAAA-BBBB-CCCC',
+      trustTier: 'aggregator_verified',
+      title: 'Initial GHSA without CVE',
+      aliases: ['GHSA-AAAA-BBBB-CCCC'],
+    });
+    const r1 = await ingestNormalizedAdvisory(repo, ghsaInitial);
+    assert.equal(r1.advisory.canonicalId, 'GHSA-AAAA-BBBB-CCCC');
+
+    // Suppose an episode was already selected for GHSA-AAAA-BBBB-CCCC
+    const sel1 = await runDeterministicSelection(repo, config, {
+      targetDateKst: '2026-12-21',
+    });
+    assert.equal(sel1.selectedEpisodes.length, 1);
+    assert.equal(sel1.selectedEpisodes[0]!.canonicalId, 'GHSA-AAAA-BBBB-CCCC');
+
+    // 2. NVD independently arrives with CVE-2026-555555 -> creates separate canonical CVE-2026-555555
+    const nvdSeparate = makeSampleRaw({
+      sourceId: 'nvd',
+      externalId: 'CVE-2026-555555',
+      trustTier: 'aggregator',
+      title: 'NVD CVE-2026-555555',
+      aliases: ['CVE-2026-555555'],
+    });
+    const r2 = await ingestNormalizedAdvisory(repo, nvdSeparate);
+    assert.equal(r2.advisory.canonicalId, 'CVE-2026-555555');
+    assert.equal((await repo.listCanonicalAdvisories(50)).length, 2);
+
+    // 3. GHSA later updates to add CVE-2026-555555 alias -> must consolidate into CVE-2026-555555
+    const ghsaUpdated = makeSampleRaw({
+      sourceId: 'ghsa',
+      externalId: 'GHSA-AAAA-BBBB-CCCC',
+      trustTier: 'aggregator_verified',
+      title: 'Updated GHSA with CVE linked',
+      aliases: ['GHSA-AAAA-BBBB-CCCC', 'CVE-2026-555555'],
+    });
+    const r3 = await ingestNormalizedAdvisory(repo, ghsaUpdated);
+    assert.equal(r3.advisory.canonicalId, 'CVE-2026-555555');
+    assert.equal(r3.advisory.sourceCount, 2);
+
+    // Orphaned GHSA canonical record is removed; only 1 canonical remains
+    const allCanonicals = await repo.listCanonicalAdvisories(50);
+    assert.equal(allCanonicals.length, 1);
+    assert.equal(allCanonicals[0]!.canonicalId, 'CVE-2026-555555');
+
+    // Existing episode was transferred to CVE-2026-555555, so re-running selection creates 0 duplicates
+    const transferredEp = await repo.getEpisodeByCanonicalId('CVE-2026-555555');
+    assert.ok(transferredEp);
+    const sel2 = await runDeterministicSelection(repo, config, {
+      targetDateKst: '2026-12-21',
+    });
+    assert.equal(sel2.selectedEpisodes.length, 0);
+  } finally {
+    await adapter.close();
+  }
+});
+
+test('OSV collector fails without advancing watermark if any watchlist package query fails', async () => {
+  const config = loadPipelineConfig({});
+  let callIndex = 0;
+  const mockFetch = (async () => {
+    callIndex++;
+    if (callIndex === 1) {
+      return new Response(
+        JSON.stringify({
+          vulns: [
+            {
+              id: 'GHSA-1234-5678-9999',
+              summary: 'Sample vuln',
+              modified: '2026-12-21T00:00:00Z',
+              published: '2026-12-21T00:00:00Z',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return new Response('Bad Request', { status: 400 });
+  }) as unknown as typeof fetch;
+
+  await assert.rejects(
+    () => collectOsv({ config, cursor: null, fetchImpl: mockFetch }),
+    /OSV API query failed/,
+  );
+});
+
+test('worker resumes deferred_budget and remaining selected episodes after daily AI budget resets', async () => {
+  const { adapter, repo } = await createMemoryRepo();
+  try {
+    const config = loadPipelineConfig({
+      AI_PROVIDER: 'gemini-free',
+      AI_MAX_DAILY_REQUESTS: '1',
+      MAX_DAILY_TOPICS: '3',
+    });
+
+    // Ingest 3 eligible advisories and select all 3 on Day 1
+    for (const id of ['CVE-2026-700001', 'CVE-2026-700002', 'CVE-2026-700003']) {
+      await ingestNormalizedAdvisory(
+        repo,
+        makeSampleRaw({
+          externalId: id,
+          aliases: [id],
+          url: `https://spring.io/security/${id.toLowerCase()}`,
+          references: [`https://spring.io/security/${id.toLowerCase()}`],
+        }),
+      );
+    }
+    const sel = await runDeterministicSelection(repo, config, {
+      targetDateKst: '2026-12-21',
+      maxTopics: 3,
+    });
+    assert.equal(sel.selectedEpisodes.length, 3);
+
+    const mockProvider: AiProvider = {
+      kind: 'gemini-free',
+      model: 'gemini-2.5-flash',
+      isFreeTier: true,
+      async generateJson(req) {
+        const canonicalId = String(req.prompt.sourceBundle.canonicalId);
+        const rec = makeValidEditorialRecord(canonicalId);
+        rec.officialSources = [
+          {
+            label: `SPRING_RSS (${canonicalId})`,
+            url: `https://spring.io/security/${canonicalId.toLowerCase()}`,
+            trustTier: 'vendor',
+          },
+        ];
+        rec.claims = rec.claims.map((c) => ({
+          ...c,
+          sourceUrl: `https://spring.io/security/${canonicalId.toLowerCase()}`,
+        }));
+        return {
+          provider: 'gemini-free',
+          model: 'gemini-2.5-flash',
+          rawText: JSON.stringify(rec),
+          inputTokens: 500,
+          outputTokens: 400,
+          fromCache: false,
+        };
+      },
+    };
+
+    // Day 1 (cap = 1 req/day): drafts #1, defers #2, leaves #3 selected
+    const day1 = await draftPendingEpisodes(repo, config, mockProvider, {
+      dateKst: '2026-12-21',
+    });
+    assert.equal(day1.drafted.length, 1);
+    assert.equal(day1.deferred.length, 1);
+
+    // Day 2 (budget resets for 2026-12-22, cap = 1): resumes deferred #2, defers #3
+    const day2 = await draftPendingEpisodes(repo, config, mockProvider, {
+      dateKst: '2026-12-22',
+    });
+    assert.equal(day2.drafted.length, 1);
+    assert.equal(day2.deferred.length, 1);
+
+    // Day 3 (budget resets for 2026-12-23): finishes #3
+    const day3 = await draftPendingEpisodes(repo, config, mockProvider, {
+      dateKst: '2026-12-23',
+    });
+    assert.equal(day3.drafted.length, 1);
+    assert.equal(day3.deferred.length, 0);
+
+    const pendingAfter = await repo.listEpisodesByStates(['deferred_budget', 'selected']);
+    assert.equal(pendingAfter.length, 0);
+  } finally {
+    await adapter.close();
   }
 });

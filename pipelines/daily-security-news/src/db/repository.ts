@@ -103,13 +103,90 @@ export class PipelineRepository {
   }
 
   async findCanonicalIdByAliases(aliases: string[]): Promise<string | null> {
-    if (aliases.length === 0) return null;
+    const ids = await this.findCanonicalIdsByAliases(aliases);
+    return ids[0] ?? null;
+  }
+
+  async findCanonicalIdsByAliases(aliases: string[]): Promise<string[]> {
+    if (aliases.length === 0) return [];
     const placeholders = aliases.map(() => '?').join(', ');
-    const row = await this.db.get<{ canonical_id: string }>(
-      `SELECT canonical_id FROM advisory_aliases WHERE alias IN (${placeholders}) LIMIT 1`,
+    const rows = await this.db.all<{ canonical_id: string }>(
+      `SELECT DISTINCT canonical_id FROM advisory_aliases WHERE alias IN (${placeholders})`,
       aliases,
     );
-    return row?.canonical_id ?? null;
+    return rows.map((r) => String(r.canonical_id));
+  }
+
+  async mergeCanonicalAdvisory(winnerId: string, loserId: string): Promise<void> {
+    if (winnerId === loserId) return;
+
+    // Move all raw advisories and aliases from loser to winner
+    await this.db.run(
+      'UPDATE raw_advisories SET canonical_id = ? WHERE canonical_id = ?',
+      [winnerId, loserId],
+    );
+    await this.db.run(
+      'UPDATE advisory_aliases SET canonical_id = ? WHERE canonical_id = ?',
+      [winnerId, loserId],
+    );
+
+    const winnerEp = await this.getEpisodeByCanonicalId(winnerId);
+    const loserEp = await this.getEpisodeByCanonicalId(loserId);
+
+    if (!winnerEp && loserEp) {
+      // Transfer existing episode and correction notices to winner canonical ID
+      await this.db.run(
+        'UPDATE episodes SET canonical_id = ?, updated_at = ? WHERE episode_id = ?',
+        [winnerId, nowIso(), loserEp.episodeId],
+      );
+      await this.db.run(
+        'UPDATE correction_notices SET canonical_id = ? WHERE canonical_id = ?',
+        [winnerId, loserId],
+      );
+      await this.db.run(
+        'DELETE FROM canonical_advisories WHERE canonical_id = ?',
+        [loserId],
+      );
+      return;
+    }
+
+    if (winnerEp && loserEp) {
+      // Both already had episodes: keep the winner episode, reject the duplicate loser episode,
+      // and mark loser canonical withdrawn so deterministic selection never picks it again.
+      if (loserEp.state !== 'rejected' && loserEp.state !== 'published') {
+        await this.db.run(
+          'UPDATE episodes SET state = ?, last_error = ?, updated_at = ? WHERE episode_id = ?',
+          [
+            'rejected',
+            `Duplicate canonical advisory merged into ${winnerId}`,
+            nowIso(),
+            loserEp.episodeId,
+          ],
+        );
+        await this.recordEpisodeEvent(
+          loserEp.episodeId,
+          loserEp.state,
+          'rejected',
+          'alias-normalizer',
+          `Merged duplicate canonical advisory ${loserId} into ${winnerId}`,
+        );
+      }
+      await this.db.run(
+        'UPDATE canonical_advisories SET status = ?, last_collected_at = ? WHERE canonical_id = ?',
+        ['withdrawn', nowIso(), loserId],
+      );
+      return;
+    }
+
+    // Neither has an episode (or only winner has one): safe to remove orphaned loser canonical
+    await this.db.run(
+      'UPDATE correction_notices SET canonical_id = ? WHERE canonical_id = ?',
+      [winnerId, loserId],
+    );
+    await this.db.run(
+      'DELETE FROM canonical_advisories WHERE canonical_id = ?',
+      [loserId],
+    );
   }
 
   async upsertRawAdvisory(
@@ -354,6 +431,19 @@ export class PipelineRepository {
     const rows = await this.db.all<Record<string, unknown>>(
       'SELECT * FROM episodes ORDER BY updated_at DESC LIMIT ?',
       [limit],
+    );
+    return rows.map((row) => this.mapEpisodeRow(row));
+  }
+
+  async listEpisodesByStates(
+    states: EpisodeState[],
+    limit = 20,
+  ): Promise<EpisodeRow[]> {
+    if (states.length === 0) return [];
+    const placeholders = states.map(() => '?').join(', ');
+    const rows = await this.db.all<Record<string, unknown>>(
+      `SELECT * FROM episodes WHERE state IN (${placeholders}) ORDER BY created_at ASC LIMIT ?`,
+      [...states, limit],
     );
     return rows.map((row) => this.mapEpisodeRow(row));
   }

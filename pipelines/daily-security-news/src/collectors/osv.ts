@@ -49,7 +49,11 @@ export async function collectOsv(ctx: CollectorContext): Promise<CollectorOutput
       }),
       fetchImpl: ctx.fetchImpl,
     });
-    if (!res.ok) continue;
+    if (!res.ok) {
+      throw new Error(
+        `OSV API query failed for ${pkg.ecosystem}:${pkg.name} (HTTP ${res.status}); aborting without advancing watermark.`,
+      );
+    }
 
     const payload = JSON.parse(res.text) as { vulns?: OsvVuln[] };
     const recentVulns = (payload.vulns ?? [])

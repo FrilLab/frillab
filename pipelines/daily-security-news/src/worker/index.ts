@@ -6,12 +6,14 @@ import { runDeterministicSelection } from '../pipeline/select.ts';
 import { checkAdvisoriesForCorrections } from '../workflow/corrections.ts';
 import { createConfiguredAiProvider } from '../ai/index.ts';
 import { generateWithCacheAndBudget } from '../ai/budget.ts';
+import type { AiProvider } from '../ai/types.ts';
 import type { WorkersAiBinding } from '../ai/workers-ai.ts';
 import { buildEditorialPrompt } from '../editorial/prompt.ts';
 import { parseManualEditorialJson } from '../ai/manual.ts';
 import { verifyEditorialRecordAgainstSources } from '../editorial/verify.ts';
 import { transitionEpisodeState } from '../workflow/state-machine.ts';
 import { toKstDisplayTimestamp } from '../lib/time.ts';
+import type { PipelineConfig } from '../types.ts';
 
 export interface WorkerEnv {
   DB: D1Database;
@@ -31,6 +33,143 @@ export interface WorkerEnv {
   NVD_API_KEY?: string;
   YOUTUBE_AUTO_PUBLISH?: string;
   WORKER_ADMIN_TOKEN?: string;
+}
+
+export async function draftPendingEpisodes(
+  repo: PipelineRepository,
+  config: PipelineConfig,
+  aiProvider: AiProvider,
+  options: { dateKst?: string; limit?: number } = {},
+): Promise<{ drafted: string[]; deferred: string[] }> {
+  const drafted: string[] = [];
+  const deferred: string[] = [];
+
+  // Pull both previously deferred/selected episodes and newly selected ones so
+  // queued work automatically resumes after daily free-tier AI budgets reset.
+  const pendingEpisodes = await repo.listEpisodesByStates(
+    ['deferred_budget', 'selected'],
+    options.limit ?? 20,
+  );
+
+  for (const ep of pendingEpisodes) {
+    const advisory = await repo.getCanonicalAdvisory(ep.canonicalId);
+    if (!advisory) continue;
+    const rawSources = await repo.getRawAdvisoriesForCanonical(ep.canonicalId);
+    const prompt = buildEditorialPrompt(advisory, rawSources);
+    try {
+      const gen = await generateWithCacheAndBudget(
+        repo,
+        aiProvider,
+        config.budget,
+        {
+          episodeId: ep.episodeId,
+          prompt,
+        },
+        options.dateKst,
+      );
+
+      if (gen.status === 'deferred_budget') {
+        if (ep.state !== 'deferred_budget') {
+          await transitionEpisodeState(
+            repo,
+            ep,
+            'deferred_budget',
+            'worker-cron',
+            gen.reason,
+          );
+        }
+        deferred.push(ep.episodeId);
+        break;
+      }
+
+      const parsed = parseManualEditorialJson(gen.response.rawText);
+      if (!parsed.valid || !parsed.record) {
+        const targetForRevision =
+          ep.state === 'deferred_budget'
+            ? await transitionEpisodeState(
+                repo,
+                ep,
+                'selected',
+                'worker-cron',
+                'Resumed deferred episode after budget reset',
+              )
+            : ep;
+        await transitionEpisodeState(
+          repo,
+          targetForRevision,
+          'needs_revision',
+          'worker-cron',
+          `AI JSON schema error: ${parsed.errors.join('; ')}`,
+          {
+            lastError: parsed.errors.join('; ').slice(0, 500),
+          },
+        );
+        continue;
+      }
+
+      const draftedEp = await transitionEpisodeState(
+        repo,
+        ep,
+        'drafted',
+        'worker-cron',
+        `Drafted via ${gen.response.provider} (${gen.response.model}, cache=${gen.response.fromCache})`,
+        {
+          editorialRecord: parsed.record,
+          advisoryRevisionAtDraft: advisory.revision,
+          advisoryHashAtDraft: advisory.contentHash,
+          ownerApproved: false,
+          ownerApprovedAt: null,
+          ownerApprovedBy: null,
+          verificationReport: null,
+          projectJson: null,
+          youtubeMetadata: null,
+          renderedVideoPath: null,
+          thumbnailPath: null,
+          captionsSrtPath: null,
+          lastError: null,
+        },
+      );
+
+      const report = verifyEditorialRecordAgainstSources(
+        parsed.record,
+        advisory,
+        rawSources,
+      );
+      await transitionEpisodeState(
+        repo,
+        draftedEp,
+        report.passed && !report.requiresManualReview ? 'verified' : 'needs_review',
+        'worker-verifier',
+        report.passed
+          ? 'Automated source verification passed; awaiting owner approval.'
+          : `Verification issues: ${report.issues.map((i) => i.code).join(', ')}`,
+        { verificationReport: report },
+      );
+      drafted.push(ep.episodeId);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const targetForFailure =
+        ep.state === 'deferred_budget'
+          ? await transitionEpisodeState(
+              repo,
+              ep,
+              'selected',
+              'worker-cron',
+              'Resumed deferred episode before failure handling',
+            )
+          : ep;
+      await transitionEpisodeState(
+        repo,
+        targetForFailure,
+        'failed',
+        'worker-cron',
+        `Drafting failed: ${msg}`,
+        { lastError: msg.slice(0, 500) },
+      );
+    }
+  }
+
+  return { drafted, deferred };
 }
 
 async function runScheduledCycle(env: WorkerEnv) {
@@ -57,100 +196,9 @@ async function runScheduledCycle(env: WorkerEnv) {
   const selection = await runDeterministicSelection(repo, config);
 
   const aiProvider = createConfiguredAiProvider(config, { workersAi: env.AI });
-  const drafted: string[] = [];
-  const deferred: string[] = [];
-
-  if (aiProvider) {
-    for (const ep of selection.selectedEpisodes) {
-      const advisory = await repo.getCanonicalAdvisory(ep.canonicalId);
-      if (!advisory) continue;
-      const rawSources = await repo.getRawAdvisoriesForCanonical(ep.canonicalId);
-      const prompt = buildEditorialPrompt(advisory, rawSources);
-      try {
-        const gen = await generateWithCacheAndBudget(repo, aiProvider, config.budget, {
-          episodeId: ep.episodeId,
-          prompt,
-        });
-
-        if (gen.status === 'deferred_budget') {
-          await transitionEpisodeState(
-            repo,
-            ep,
-            'deferred_budget',
-            'worker-cron',
-            gen.reason,
-          );
-          deferred.push(ep.episodeId);
-          break;
-        }
-
-        const parsed = parseManualEditorialJson(gen.response.rawText);
-        if (!parsed.valid || !parsed.record) {
-          await transitionEpisodeState(
-            repo,
-            ep,
-            'needs_revision',
-            'worker-cron',
-            `AI JSON schema error: ${parsed.errors.join('; ')}`,
-            {
-              lastError: parsed.errors.join('; ').slice(0, 500),
-            },
-          );
-          continue;
-        }
-
-        const draftedEp = await transitionEpisodeState(
-          repo,
-          ep,
-          'drafted',
-          'worker-cron',
-          `Drafted via ${gen.response.provider} (${gen.response.model}, cache=${gen.response.fromCache})`,
-          {
-            editorialRecord: parsed.record,
-            advisoryRevisionAtDraft: advisory.revision,
-            advisoryHashAtDraft: advisory.contentHash,
-            ownerApproved: false,
-            ownerApprovedAt: null,
-            ownerApprovedBy: null,
-            verificationReport: null,
-            projectJson: null,
-            youtubeMetadata: null,
-            renderedVideoPath: null,
-            thumbnailPath: null,
-            captionsSrtPath: null,
-            lastError: null,
-          },
-        );
-
-        const report = verifyEditorialRecordAgainstSources(
-          parsed.record,
-          advisory,
-          rawSources,
-        );
-        await transitionEpisodeState(
-          repo,
-          draftedEp,
-          report.passed && !report.requiresManualReview ? 'verified' : 'needs_review',
-          'worker-verifier',
-          report.passed
-            ? 'Automated source verification passed; awaiting owner approval.'
-            : `Verification issues: ${report.issues.map((i) => i.code).join(', ')}`,
-          { verificationReport: report },
-        );
-        drafted.push(ep.episodeId);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        await transitionEpisodeState(
-          repo,
-          ep,
-          'failed',
-          'worker-cron',
-          `Drafting failed: ${msg}`,
-          { lastError: msg.slice(0, 500) },
-        );
-      }
-    }
-  }
+  const { drafted, deferred } = aiProvider
+    ? await draftPendingEpisodes(repo, config, aiProvider)
+    : { drafted: [] as string[], deferred: [] as string[] };
 
   return {
     timestampKst: toKstDisplayTimestamp(),
