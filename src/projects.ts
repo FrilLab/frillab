@@ -7,7 +7,7 @@ export type Category =
   | 'products'
   | 'spatial'
   | 'engineering';
-export type StoreKind = 'chromeWebStore' | 'vsCodeMarketplace';
+export type StoreKind = 'chromeWebStore' | 'vsCodeMarketplace' | 'npm';
 export type Project = {
   id: string;
   name: string;
@@ -52,6 +52,9 @@ export const projects: Project[] = [
     'ecosystem',
     'Verified source and asset distribution CLI.',
     '검증된 소스·에셋 배포 명령줄 도구.',
+    {
+      store: { kind: 'npm', url: 'https://www.npmjs.com/package/friladd' },
+    },
   ),
   project(
     'frilcraft',
@@ -149,6 +152,9 @@ export const projects: Project[] = [
     'spatial',
     'Stream and visualize COPC point clouds.',
     'COPC 포인트 클라우드 스트리밍 및 시각화.',
+    {
+      store: { kind: 'npm', url: 'https://www.npmjs.com/package/@frillab/copc-adapter' },
+    },
   ),
   project(
     'copc-tiles',
@@ -156,6 +162,9 @@ export const projects: Project[] = [
     'spatial',
     'Create standard 3D Tiles content from COPC sources.',
     'COPC 소스로 표준 3D Tiles 콘텐츠 생성.',
+    {
+      store: { kind: 'npm', url: 'https://www.npmjs.com/package/@frillab/copc-tiles' },
+    },
   ),
   project(
     'copc-tiles-validate',
@@ -163,6 +172,9 @@ export const projects: Project[] = [
     'spatial',
     'Structural validation of local 3D Tiles assets.',
     '로컬 3D Tiles 에셋 구조 검증.',
+    {
+      store: { kind: 'npm', url: 'https://www.npmjs.com/package/@frillab/copc-tiles-validate' },
+    },
   ),
   project(
     'Engineering-Standard',
@@ -182,11 +194,13 @@ export const directoryCopy = {
     github: 'GitHub',
     chromeWebStore: 'Chrome Web Store',
     vsCodeMarketplace: 'VS Code Marketplace',
+    npm: 'npm',
   },
   ko: {
     github: 'GitHub',
     chromeWebStore: 'Chrome 웹 스토어',
     vsCodeMarketplace: 'VS Code 마켓플레이스',
+    npm: 'npm',
   },
 } satisfies Record<Locale, Record<string, string>>;
 

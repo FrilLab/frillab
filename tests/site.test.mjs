@@ -320,6 +320,21 @@ test('only public repository destinations are published', () => {
   }
 });
 
+test('published packages link to npm, and nothing else does', () => {
+  const packages = {
+    FrilAdd: 'friladd',
+    'COPC Adapter': '@frillab/copc-adapter',
+    'COPC Tiles': '@frillab/copc-tiles',
+    'COPC Tiles Validate': '@frillab/copc-tiles-validate',
+  };
+  for (const path of ['dist/index.html', 'dist/ko.html']) {
+    const html = read(path);
+    for (const [name, pkg] of Object.entries(packages))
+      assert.ok(html.includes('<a href="https://www.npmjs.com/package/' + pkg + '" aria-label="' + name + ' — npm"'), name);
+    assert.equal(linkUrls(html).filter((url) => url.hostname === 'www.npmjs.com').length, Object.keys(packages).length);
+  }
+});
+
 test('both locales prerender a static hero, version and support footer', () => {
   const pkg = JSON.parse(read('package.json'));
   const lock = JSON.parse(read('package-lock.json'));
