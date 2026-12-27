@@ -211,10 +211,93 @@ test('only public repository destinations are published', () => {
       productsSection.indexOf('</li>', productsSection.indexOf('>FrilStudio<')),
     );
     assert.ok(studioRow.includes('>FrilStudio<'));
+    assert.ok(studioRow.includes('aria-hidden="true"'));
+    assert.ok(studioRow.includes('md:min-h-11'));
     assert.equal(linkUrls(studioRow).length, 0);
+    const engineeringStart = html.indexOf('<section id="engineering"');
+    const engineeringEnd = html.indexOf('</section>', engineeringStart);
+    const engineeringSection = html.slice(engineeringStart, engineeringEnd);
+    assert.ok(engineeringSection.includes('class="project-row '));
+    assert.ok(engineeringSection.includes('md:justify-end'));
+    assert.ok(
+      hasUrl(
+        linkUrls(engineeringSection),
+        'https://github.com/FrilLab/Engineering-Standard',
+      ),
+    );
     assert.ok(html.includes('id="workflow-detail"'));
     assert.ok(html.includes('aria-controls="workflow-detail"'));
     assert.ok(!urls.some((url) => isDomain(url.hostname, 'frilab.com')));
+  }
+  for (const [path, labels] of [
+    [
+      'dist/index.html',
+      {
+        chromeWebStore: 'Chrome Web Store',
+        vsCodeMarketplace: 'VS Code Marketplace',
+      },
+    ],
+    [
+      'dist/ko.html',
+      {
+        chromeWebStore: 'Chrome 웹 스토어',
+        vsCodeMarketplace: 'VS Code 마켓플레이스',
+      },
+    ],
+  ]) {
+    const html = read(path);
+    const toolsStart = html.indexOf('<section id="tools"');
+    const toolsEnd = html.indexOf('</section>', toolsStart);
+    const toolsSection = html.slice(toolsStart, toolsEnd);
+    const rowFor = (name) => {
+      const nameIndex = toolsSection.indexOf('>' + name + '<');
+      assert.ok(nameIndex >= 0, name);
+      return toolsSection.slice(
+        toolsSection.lastIndexOf('<li', nameIndex),
+        toolsSection.indexOf('</li>', nameIndex),
+      );
+    };
+    for (const [name, repo, storeUrl, storeLabel] of [
+      [
+        'FrilLens',
+        'https://github.com/FrilLab/frillens',
+        'https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn',
+        labels.chromeWebStore,
+      ],
+      [
+        'FrilSub',
+        'https://github.com/FrilLab/frilsub',
+        'https://chromewebstore.google.com/detail/frilsub/nnakjafaekccmdndoalljpedkmcmkhfe',
+        labels.chromeWebStore,
+      ],
+      [
+        'FrilVault',
+        'https://github.com/FrilLab/frilvault',
+        'https://marketplace.visualstudio.com/items?itemName=frillab.frilvault',
+        labels.vsCodeMarketplace,
+      ],
+    ]) {
+      const row = rowFor(name);
+      const rowUrls = linkUrls(row);
+      assert.ok(hasUrl(rowUrls, storeUrl), name + ' store');
+      assert.ok(hasUrl(rowUrls, repo), name + ' repo');
+      assert.ok(
+        row.includes('aria-label="' + name + ' — ' + storeLabel + '"'),
+        name + ' store aria-label',
+      );
+      assert.ok(row.includes('>' + storeLabel + '<'), name + ' store label');
+    }
+    for (const name of ['DustFril', 'Frilume']) {
+      const rowUrls = linkUrls(rowFor(name));
+      assert.ok(
+        !rowUrls.some(
+          (url) =>
+            url.hostname === 'chromewebstore.google.com' ||
+            url.hostname === 'marketplace.visualstudio.com',
+        ),
+        name + ' should not link external store',
+      );
+    }
   }
   for (const path of ['dist/index.html', 'dist/ko.html']) {
     assert.ok(!read(path).includes('Website planned'));

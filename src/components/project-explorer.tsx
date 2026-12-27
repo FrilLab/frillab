@@ -31,15 +31,38 @@ export function ProjectLinks({
   locale: Locale;
 }) {
   const t = directoryCopy[locale];
-  if (!project.repository) return null;
+  const links = [
+    project.store
+      ? { href: project.store.url, label: t[project.store.kind] }
+      : null,
+    project.repository ? { href: project.repository, label: t.github } : null,
+  ].filter((item): item is { href: string; label: string } => item !== null);
+  if (links.length === 0) return null;
+  if (links.length === 1) {
+    const [{ href, label }] = links;
+    return (
+      <a
+        href={href}
+        aria-label={project.name + ' — ' + label}
+        className="project-link relative z-10 inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap text-sm font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current">
+        {label}
+        <Arrow />
+      </a>
+    );
+  }
   return (
-    <a
-      href={project.repository}
-      aria-label={project.name + ' — ' + t.github}
-      className="project-link relative z-10 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current">
-      {t.github}
-      <Arrow />
-    </a>
+    <div className="relative z-10 flex flex-wrap items-center gap-x-4 gap-y-1 md:justify-end">
+      {links.map(({ href, label }) => (
+        <a
+          key={href}
+          href={href}
+          aria-label={project.name + ' — ' + label}
+          className="project-link inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap text-sm font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current">
+          {label}
+          <Arrow />
+        </a>
+      ))}
+    </div>
   );
 }
 
@@ -101,6 +124,42 @@ export function WorkflowExplorer({ locale }: { locale: Locale }) {
   );
 }
 
+export function ProjectRow({
+  project,
+  locale,
+  title,
+  as = 'li',
+}: {
+  project: Project;
+  locale: Locale;
+  title?: string;
+  as?: 'li' | 'div';
+}) {
+  const Tag = as;
+  const hasLinks = Boolean(project.store || project.repository);
+  return (
+    <Tag
+      data-scroll-reveal
+      className="project-row relative grid gap-2 px-3 py-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)_16rem] md:items-center lg:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)_17.5rem]">
+      <h3 className="project-name text-lg font-semibold tracking-tight">
+        {title ?? project.name}
+      </h3>
+      <p className="text-sm leading-relaxed text-muted-foreground">
+        {project.description[locale]}
+      </p>
+      <div
+        aria-hidden={hasLinks ? undefined : true}
+        className={
+          hasLinks
+            ? 'md:flex md:min-h-11 md:items-center md:justify-end'
+            : 'hidden md:block md:min-h-11'
+        }>
+        <ProjectLinks project={project} locale={locale} />
+      </div>
+    </Tag>
+  );
+}
+
 export function ProjectGroup({
   locale,
   category,
@@ -112,20 +171,7 @@ export function ProjectGroup({
   return (
     <ul className="divide-y divide-border border-y border-border">
       {group.map((project) => (
-        <li
-          key={project.id}
-          data-scroll-reveal
-          className="project-row relative grid gap-2 px-3 py-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)_auto] md:items-center">
-          <h3 className="project-name text-lg font-semibold tracking-tight">
-            {project.name}
-          </h3>
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            {project.description[locale]}
-          </p>
-          <div className="md:justify-self-end">
-            <ProjectLinks project={project} locale={locale} />
-          </div>
-        </li>
+        <ProjectRow key={project.id} project={project} locale={locale} />
       ))}
     </ul>
   );

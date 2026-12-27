@@ -7,7 +7,7 @@ import { copy, links, type Locale } from './content';
 import {
   WorkflowExplorer,
   ProjectGroup,
-  ProjectLinks,
+  ProjectRow,
 } from './components/project-explorer';
 import { getProject, sectionCopy } from './projects';
 
@@ -131,10 +131,11 @@ export function App({ locale }: { locale: Locale }) {
             className="max-w-3xl text-2xl leading-snug tracking-tight sm:text-3xl">
             {t.philosophy}
           </p>
-          <div data-scroll-reveal className="mt-5 border-y border-border py-3">
-            <h3 className="text-xl font-semibold">{t.standards}</h3>
-            <ProjectLinks
+          <div className="mt-5 border-y border-border">
+            <ProjectRow
+              as="div"
               project={getProject('Engineering-Standard')}
+              title={t.standards}
               locale={locale}
             />
           </div>
