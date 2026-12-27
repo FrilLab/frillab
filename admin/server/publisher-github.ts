@@ -103,6 +103,9 @@ export class GitHubPublisher implements Publisher {
     const response = await (this.options.fetch ?? fetch)(this.options.siteUrl + '/news/manifest.json?at=' + Date.now(), {
       headers: { 'cache-control': 'no-cache' },
     });
-    return response.ok ? parseManifest(await response.json()) : {};
+    // An unreachable site proves nothing. Treating it as empty would confirm a withdrawal.
+    const manifest = response.ok ? ((await response.json().catch(() => null)) as { articles?: unknown } | null) : null;
+    if (!Array.isArray(manifest?.articles)) throw new ApiError(502, 'publish.site_unreachable', { detail: String(response.status) });
+    return parseManifest(manifest);
   }
 }

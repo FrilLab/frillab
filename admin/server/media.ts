@@ -244,7 +244,7 @@ export class MediaService {
     const media = found.value;
     const headers = new Headers({
       'content-type': media.contentType,
-      'cache-control': access === 'public' ? 'public, max-age=31536000, s-maxage=86400, immutable' : 'private, max-age=600',
+      'cache-control': access === 'public' ? 'public, max-age=31536000, s-maxage=300, immutable' : 'private, max-age=600',
       etag: `"${media.id}"`,
       'x-content-type-options': 'nosniff',
       'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",

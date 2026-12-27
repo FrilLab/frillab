@@ -72,7 +72,7 @@ Source images may have up to 60 megapixels and 60 MB. Location and camera data a
 
 The same file is stored once. A file is private until an article using it is published. To delete one, move it to the trash; that is possible only when no current or published article uses it, and permanent deletion only seven days later. The library warns when an old revision still uses it.
 
-Files are named after their content and cached for a year in browsers and a day at the edge. **A withdrawn file can therefore remain in caches that already have it.** For anything urgent, also purge the URL in Cloudflare.
+Files are named after their content and cached for a year in browsers and five minutes at the edge. **A withdrawn file can therefore remain in caches that already have it.** For anything urgent, also purge the URL in Cloudflare.
 
 ### Measured results
 
