@@ -1,3 +1,5 @@
+import { stripHtmlToPlainText } from '../lib/xml.ts';
+
 const INJECTION_PATTERNS: RegExp[] = [
   /ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?/gi,
   /disregard\s+(?:all\s+)?(?:previous|prior|system)\s+instructions?/gi,
@@ -13,11 +15,10 @@ export type SanitizeResult = {
 };
 
 export function sanitizeUntrustedText(raw: string, maxLength = 3000): SanitizeResult {
-  let text = raw
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ');
+  let text = stripHtmlToPlainText(raw).replace(
+    /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g,
+    ' ',
+  );
 
   let injectionPatternsDetected = 0;
   for (const pattern of INJECTION_PATTERNS) {
