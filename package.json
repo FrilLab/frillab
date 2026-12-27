@@ -9,13 +9,19 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && tsx scripts/prerender.tsx",
+    "build:admin": "vite build --config admin/vite.config.ts",
     "preview": "vite preview",
-    "lint": "oxlint src scripts tests vite.config.ts",
+    "admin": "npm run build:admin && tsx admin/server/local.ts",
+    "schema": "tsx scripts/write-schema.ts",
+    "lint": "oxlint src news admin scripts tests vite.config.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/site.test.mjs",
-    "check": "npm run lint && npm run typecheck && npm run build && npm test",
+    "test": "node --test tests/site.test.mjs && node --import tsx --test tests/*.test.ts",
+    "test:e2e": "npm run build:admin && node --import tsx --test tests/e2e/*.e2e.ts",
+    "check": "npm run lint && npm run typecheck && npm run build && npm run build:admin && npm test",
     "deploy": "wrangler deploy",
     "deploy:dry-run": "wrangler deploy --dry-run",
+    "deploy:admin": "npm run build:admin && wrangler deploy --config admin/wrangler.jsonc",
+    "deploy:admin:dry-run": "wrangler deploy --config admin/wrangler.jsonc --dry-run",
     "audit:security": "npm audit --audit-level=high"
   },
   "dependencies": {
@@ -23,9 +29,13 @@
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "gsap": "3.15.1",
+    "highlight.js": "11.13.0",
+    "markdown-it": "15.2.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "tailwind-merge": "3.7.3"
+    "tailwind-merge": "3.7.3",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
@@ -34,6 +44,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
     "oxlint": "1.96.0",
+    "playwright-core": "1.66.1",
     "tailwindcss": "4.3.5",
     "tsx": "4.23.16",
     "typescript": "7.0.2",

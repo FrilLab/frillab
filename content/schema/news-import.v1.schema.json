@@ -1,0 +1,17 @@
+{
+  "title": "FrilLab News import request",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "markdown": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 260000,
+      "description": "A complete document: YAML frontmatter followed by Markdown."
+    }
+  },
+  "required": [
+    "markdown"
+  ],
+  "additionalProperties": false
+}

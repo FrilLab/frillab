@@ -12,4 +12,4 @@ Maintainers triage reports and coordinate remediation and disclosure. See the [o
 
 ## Security boundary
 
-The website intentionally has no application backend, login, database, user input, runtime secrets or analytics SDK. Hosting providers may process request metadata. Never publish secrets through source, build environment variables, logs, or static assets.
+The public website intentionally has no application backend, login, database, runtime secrets or analytics SDK. The separate News admin (`/admin`, `/media`) has all but the last; its measures are described in [News operations](docs/NEWS.md#security). Hosting providers may process request metadata. Never publish secrets through source, build environment variables, logs, or static assets.

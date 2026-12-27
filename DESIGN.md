@@ -28,6 +28,12 @@ GSAP and ScrollTrigger are the sole JavaScript motion runtime. The hero centers 
 
 Fril = `#1186CE`; Lab = `#FFCD49`. Use these exact identity colors for the text wordmark and restrained interactive accents. Keep hover and selection surfaces neutral; never fill rows or buttons with brand colors. On hover, focus, or selection, use blue for project names and ordinal numbers, yellow for arrow icons; external link text remains neutral until that specific link is hovered or keyboard-focused, when its text and arrow both turn yellow. Apply the same wordmark colors in the header and footer, and the yellow link hover to the support email. Use #1677B8 and #EAB308 for the light-mode display wordmark; use a darker gold for small interactive text to retain contrast. The hero is centrally aligned with large typography and a substantial reversible slogan scroll exchange; no scroll hijacking. Compact section spacing and project rows prioritize information density. Each section has a small local vector mark related to its purpose (network, point cloud, code, windows, gear); marks are decorative and never obstruct links. They can be replaced by reviewed local assets later. Keep the existing three-item footer and project link policy.
 
+## News and its admin
+
+News uses the same header, footer, tokens and bordered rows. The whole row opens the article, and category filters are plain links. Show one image per row and one cover per article, no cards, badges or decoration. Article text is at most 44rem wide. Brand colors stay in the wordmark, status marks and links.
+
+The admin shows one primary action, the next step of the article. Everything secondary is an icon with a label for assistive technology or sits under Details. Status is always written out, never shown by color alone. Panels open in the page; only irreversible actions ask for confirmation. Interface text lives in `src/news/copy.ts` and `admin/app/copy.ts` in English, Korean and Japanese.
+
 ## Not found
 
 The 404 page is a standalone static document using the local brand GIF and the Lost in the Lab message. Keep noindex, the real 404 routing configuration, external same-origin CSS under CSP, the home link and support email. Provide a way to hide the decorative GIF and respect reduced motion without relying on JavaScript.

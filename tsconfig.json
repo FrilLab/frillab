@@ -28,7 +28,10 @@
   },
   "include": [
     "src",
+    "news",
+    "admin",
     "scripts",
+    "tests",
     "vite.config.ts"
   ]
 }

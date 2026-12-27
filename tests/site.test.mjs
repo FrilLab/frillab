@@ -70,6 +70,14 @@ test('redirect destinations are fixed HTTPS URLs on approved hosts', () => {
   const paths = new Set();
   for (const line of read('dist/_redirects').trim().split('\n')) {
     const [path, destination, status] = line.split(/\s+/);
+    // Renamed articles redirect permanently, and only within the same news section.
+    const renamed = /^((?:\/(?:ko|ja))?\/news)\/[a-z0-9-]+$/.exec(path);
+    if (renamed) {
+      assert.match(destination.slice(renamed[1].length), /^\/[a-z0-9-]+$/);
+      assert.ok(destination.startsWith(renamed[1] + '/'));
+      assert.equal(status, '301');
+      continue;
+    }
     assert.match(path, /^\/[a-z-]+$/);
     assert.ok(!paths.has(path));
     paths.add(path);
@@ -109,6 +117,7 @@ test('static delivery preserves defense-in-depth headers and no runtime Worker',
     "form-action 'none'",
     "worker-src 'none'",
     "frame-ancestors 'none'",
+    'frame-src https://www.youtube-nocookie.com;',
   ])
     assert.ok(headers.includes(expected), expected);
   assert.ok(!headers.includes("'unsafe-inline'"));
