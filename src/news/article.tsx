@@ -141,6 +141,8 @@ export type Row = {
   date: string;
   tags: string[];
   thumb: string | null;
+  /** Set when the article is not written in the language of the list. */
+  language?: NewsLocale;
 };
 
 export function NewsRow({ row, locale }: { row: Row; locale: NewsLocale }) {
@@ -150,9 +152,10 @@ export function NewsRow({ row, locale }: { row: Row; locale: NewsLocale }) {
         <p className="article-meta">
           <span data-field="category">{newsCopy[locale].categories[row.category]}</span>
           <time data-field="date" dateTime={row.date}>{row.date && formatDate(row.date, locale)}</time>
+          {row.language && <span data-field="language" lang={row.language}>{newsCopy[row.language].language}</span>}
         </p>
-        <h2><a data-field="title" href={row.url}>{row.title}</a></h2>
-        <p data-field="description" className="news-row-text">{row.description}</p>
+        <h2><a data-field="title" href={row.url} lang={row.language} hrefLang={row.language}>{row.title}</a></h2>
+        <p data-field="description" className="news-row-text" lang={row.language}>{row.description}</p>
       </div>
       {row.thumb !== null && (
         <img data-field="thumb" src={row.thumb || undefined} alt="" loading="lazy" decoding="async" width="256" height="144" />

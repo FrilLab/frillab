@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -13,17 +13,19 @@ import { type Alternate, ArticlePage, ListPage } from '../src/news/pages';
 import { escapeAttribute as attr, fillTemplate } from './template';
 
 const SITE = 'https://frillab.com';
+/** The empty HTML shell of every News page, relative to the project and to the build output. */
+export const NEWS_TEMPLATE = 'src/news/page.html';
 const PAGE_SIZE = 12;
 const DEFAULT_IMAGE = SITE + '/brand/frillab-social.png';
 const ogLocale: Record<NewsLocale, string> = { en: 'en_US', ko: 'ko_KR', ja: 'ja_JP' };
 
-const files = async (dir: string, ext: string) =>
+const listFiles = async (dir: string, ext: string) =>
   (await readdir(dir).catch(() => [] as string[])).filter((name) => name.endsWith(ext)).sort();
 
 /** Loads and checks every document. Drafts are parsed, counted and then dropped. */
 export async function loadContent(content: string, now: Date) {
   const media = new Map<string, MediaManifest>();
-  for (const name of await files(join(content, 'media'), '.json')) {
+  for (const name of await listFiles(join(content, 'media'), '.json')) {
     const manifest = mediaManifestSchema.parse(JSON.parse(await readFile(join(content, 'media', name), 'utf8')));
     media.set(manifest.id, manifest);
   }
@@ -31,7 +33,7 @@ export async function loadContent(content: string, now: Date) {
   const problems: string[] = [];
   let drafts = 0;
   for (const locale of newsLocales)
-    for (const name of await files(join(content, 'news', locale), '.md')) {
+    for (const name of await listFiles(join(content, 'news', locale), '.md')) {
       const path = join('news', locale, name);
       const raw = await readFile(join(content, path), 'utf8');
       try {
@@ -63,8 +65,8 @@ const cdata = (value: string) =>
 const jsonLd = (value: unknown) =>
   '<script type="application/ld+json">' + JSON.stringify(value).replaceAll('<', '\\u003c') + '</script>';
 
-export async function buildNews({ out, content, mediaBase, now = new Date() }: { out: string; content: string; mediaBase: string; now?: Date }) {
-  const template = await readFile(join(out, 'news.html'), 'utf8');
+/** Renders every News file in memory. The build writes them; the dev server answers from them. */
+export async function renderNews({ template, content, mediaBase, now = new Date() }: { template: string; content: string; mediaBase: string; now?: Date }) {
   const { published, drafts, media: manifests } = await loadContent(content, now);
   const base = mediaBase.replace(/\/$/, '');
   const media: Media = { url: (id) => `${base}/${id}`, info: (id) => manifests.get(id) };
@@ -77,9 +79,8 @@ export async function buildNews({ out, content, mediaBase, now = new Date() }: {
     category: doc.article.category, date: doc.article.publishedAt!, tags: doc.article.tags, thumb: thumbOf(doc),
   });
 
-  const writes: Promise<unknown>[] = [];
-  const write = (path: string, body: string) =>
-    writes.push(mkdir(dirname(join(out, path)), { recursive: true }).then(() => writeFile(join(out, path), body)));
+  const files = new Map<string, string>();
+  const write = (path: string, body: string) => files.set(path, body);
   const sitemap: { url: string; lastmod?: string; alternates: Alternate[] }[] = [];
 
   const page = (
@@ -126,11 +127,17 @@ export async function buildNews({ out, content, mediaBase, now = new Date() }: {
     const t = newsCopy[locale];
     const root = newsHome(locale);
     const docs = published.filter((doc) => doc.article.locale === locale);
-    const rows = docs.map(rowOf);
+    const own = docs.map(rowOf);
+    // Every language lists every article: its translation, or else the original, labelled and linked as it is.
+    const rows = published
+      .filter(({ article }) => article.locale === [locale, ...newsLocales].find((l) => published.some((d) => d.article.translationKey === article.translationKey && d.article.locale === l)))
+      .map((doc): Row => (doc.article.locale === locale ? rowOf(doc) : { ...rowOf(doc), language: doc.article.locale }));
     const present = categories.filter((c) => rows.some((row) => row.category === c));
 
     const listing = (path: string, selected: Row[], filter: Parameters<typeof ListPage>[0]['filter'], title: string, alternates: Alternate[]) => {
       const pages = Math.max(1, Math.ceil(selected.length / PAGE_SIZE));
+      // Lists with nothing in their own language, and thin tag pages, should not compete in search.
+      const indexed = !filter.tag && selected.some((row) => !row.language);
       for (let n = 1; n <= pages; n++)
         page(
           n === 1 ? path : `${path}/page/${n}`,
@@ -149,11 +156,10 @@ export async function buildNews({ out, content, mediaBase, now = new Date() }: {
             title: `${title}${n > 1 ? ` (${n})` : ''} — FrilLab`,
             description: t.description,
             alternates: n === 1 ? alternates : [],
-            // An empty language, and thin tag pages, should not compete in search.
-            robots: !rows.length || filter.tag ? 'noindex, follow' : undefined,
+            robots: indexed ? undefined : 'noindex, follow',
           },
         );
-      if (rows.length && !filter.tag) sitemap.push({ url: path, alternates });
+      if (indexed) sitemap.push({ url: path, alternates });
     };
     const withPosts = newsLocales.filter((l) => l === locale || published.some((d) => d.article.locale === l));
     listing(root, rows, {}, t.title, withPosts.map((l) => ({ locale: l, href: newsHome(l) })));
@@ -163,8 +169,8 @@ export async function buildNews({ out, content, mediaBase, now = new Date() }: {
         .map((l) => ({ locale: l, href: `${newsHome(l)}/category/${category}` }));
       listing(`${root}/category/${category}`, rows.filter((r) => r.category === category), { category }, t.categories[category], alternates);
     }
-    for (const tag of [...new Set(rows.flatMap((r) => r.tags))].sort())
-      listing(`${root}/tag/${tag}`, rows.filter((r) => r.tags.includes(tag)), { tag }, '#' + tag, []);
+    for (const tag of [...new Set(own.flatMap((r) => r.tags))].sort())
+      listing(`${root}/tag/${tag}`, own.filter((r) => r.tags.includes(tag)), { tag }, '#' + tag, []);
 
     docs.forEach((doc, i) => {
       const { article, body } = doc;
@@ -173,13 +179,13 @@ export async function buildNews({ out, content, mediaBase, now = new Date() }: {
         .map((l) => published.find((d) => d.article.locale === l && d.article.translationKey === article.translationKey))
         .filter((d) => d !== undefined)
         .map((d) => ({ locale: d.article.locale, href: urlOf(d) }));
-      const related = rows
+      const related = own
         .map((row, at) => ({ row, at, score: row.tags.filter((tag) => article.tags.includes(tag)).length * 2 + Number(row.category === article.category) }))
         .filter((r) => r.at !== i && r.score > 0)
         .sort((a, b) => b.score - a.score || a.at - b.at)
         .slice(0, 3)
         .map((r) => r.row);
-      const url = rows[i].url;
+      const url = own[i].url;
       const image = article.cover ? absolute(media.url(article.cover.media)) : DEFAULT_IMAGE;
       const publisher = { '@type': 'Organization', name: 'FrilLab', url: SITE };
       page(url, locale, <ArticlePage article={article} html={html} headings={headings} media={media} alternates={alternates} related={related} />, {
@@ -224,7 +230,7 @@ export async function buildNews({ out, content, mediaBase, now = new Date() }: {
 
     write(
       root.slice(1) + '/search.json',
-      JSON.stringify(rows.map((row) => ({ ...row, category: t.categories[row.category], day: formatDate(row.date, locale) }))),
+      JSON.stringify(rows.map((row) => ({ ...row, category: t.categories[row.category], day: formatDate(row.date, locale), languageName: row.language && newsCopy[row.language].language }))),
     );
     write(
       root.slice(1) + '/rss.xml',
@@ -251,6 +257,20 @@ export async function buildNews({ out, content, mediaBase, now = new Date() }: {
       articles: await Promise.all(published.map(async (doc) => ({ id: doc.article.id, contentHash: await contentHash(doc) }))),
     }),
   );
+  return { files, redirects, sitemap, articles: published.length, drafts };
+}
+
+export async function buildNews({ out, ...options }: { out: string; content: string; mediaBase: string; now?: Date }) {
+  const template = await readFile(join(out, NEWS_TEMPLATE), 'utf8');
+  const { files, redirects, sitemap, articles, drafts } = await renderNews({ template, ...options });
+  // Only the shell lives here; it is not a page.
+  await rm(join(out, 'src'), { recursive: true });
+  await Promise.all(
+    [...files].map(async ([path, body]) => {
+      await mkdir(dirname(join(out, path)), { recursive: true });
+      await writeFile(join(out, path), body);
+    }),
+  );
   if (redirects.length) {
     const path = join(out, '_redirects');
     await writeFile(path, (await readFile(path, 'utf8')).trimEnd() + '\n' + redirects.join('\n') + '\n');
@@ -270,6 +290,5 @@ export async function buildNews({ out, content, mediaBase, now = new Date() }: {
       .replace('<urlset ', '<urlset xmlns:xhtml="http://www.w3.org/1999/xhtml" ')
       .replace('</urlset>', () => entries.join('') + '</urlset>'),
   );
-  await Promise.all(writes);
-  return { articles: published.length, drafts };
+  return { articles, drafts };
 }

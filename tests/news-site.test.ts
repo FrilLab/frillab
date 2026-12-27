@@ -84,9 +84,18 @@ describe('static news site', () => {
     assert.ok(read('news/page/2.html').includes('rel="prev" href="/news"'));
     assert.ok(read('news/category/release.html').includes('/news/category/release/page/2'));
     assert.ok(read('news/tag/vite.html').includes('Hello') && !read('news/tag/vite.html').includes('post-1'));
-    assert.ok(!existsSync(join(out(), 'ko/news/category/release.html')));
-    const empty = read('ja/news.html');
-    assert.ok(empty.includes('日本語の記事はまだありません') && empty.includes('noindex'));
+  });
+
+  test('every language lists every article, in its own language where one exists', () => {
+    const [ko, ja] = ['ko', 'ja'].map((l) => JSON.parse(read(l + '/news/search.json')) as { url: string; language?: string; languageName?: string }[]);
+    assert.deepEqual([ko.length, ja.length], [15, 15], 'translations of one article are one entry');
+    assert.deepEqual(ko.filter((row) => !row.language).map((row) => row.url), ['/ko/news/hello']);
+    assert.ok(ja.every((row) => row.language === 'en' && row.languageName === 'English' && row.url.startsWith('/news/')));
+    const html = read('ja/news.html').split('<template')[0];
+    assert.ok(html.includes('<span data-field="language" lang="en">English</span>') && html.includes('href="/news/clip" lang="en" hrefLang="en"'));
+    assert.ok(html.includes('noindex') && !read('ko/news.html').includes('noindex'), 'only lists with their own articles are indexed');
+    assert.ok(read('ko/news/category/release.html').includes('noindex'));
+    assert.ok(!read('ja/news/rss.xml').includes('<item>'), 'feeds keep to one language');
   });
 
   test('drafts and unpublished states leave no trace', () => {
@@ -111,6 +120,11 @@ describe('static news site', () => {
   test('admin code and secrets stay out of the public bundle', () => {
     for (const name of readdirSync(join(out(), 'assets')))
       assert.doesNotMatch(read('assets/' + name), /admin\/api|GITHUB_TOKEN|MEDIA_BUCKET|x-frillab-admin|editor-bar/, name);
+  });
+
+  test('the page template is not published', () => {
+    assert.ok(!existsSync(join(out(), 'src')));
+    for (const name of ['news.html', 'ko/news.html', 'ja/news.html']) assert.ok(!read(name).includes('<div id="root"></div>'), name);
   });
 
   test('invalid content stops the build', async () => {

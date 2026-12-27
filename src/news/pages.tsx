@@ -72,7 +72,7 @@ export function ListPage({
       <ul className="news-list" data-results aria-label={t.results} hidden />
       <p className="news-empty" role="status" data-search-status hidden />
       <template data-row>
-        <NewsRow locale={locale} row={{ url: '', title: '', description: '', category: 'news', date: '', tags: [], thumb: '' }} />
+        <NewsRow locale={locale} row={{ url: '', title: '', description: '', category: 'news', date: '', tags: [], thumb: '', language: locale }} />
       </template>
       {pages > 1 && (
         <nav className="news-pages" aria-label={t.page} data-listing>
