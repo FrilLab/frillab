@@ -3,6 +3,11 @@
 .news {
   padding-block: clamp(2rem, 5vw, 4rem) 4rem;
 }
+/* Korean breaks between words; long URLs and identifiers may still break anywhere. */
+:lang(ko) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
 [hidden] {
   display: none !important;
 }
