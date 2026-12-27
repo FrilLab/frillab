@@ -55,12 +55,14 @@ export class LocalPublisher implements Publisher {
     return this.states.get(ref) ?? { state: 'failed', reason: 'The local server restarted during the build' };
   }
   async release(ref: string) {
+    // Two open pages may ask at the same moment; the folders move only once.
+    if (this.states.get(ref)?.state === 'released') return;
+    this.states.set(ref, { state: 'released' });
     for (const part of ['content', 'site'] as const) {
       const target = part === 'content' ? this.content : this.site;
       await rm(target, { recursive: true, force: true });
       await rename(this.next(ref, part), target);
     }
-    this.states.set(ref, { state: 'released' });
   }
   async abandon(ref: string) {
     await rm(join(this.options.root, 'next', ref), { recursive: true, force: true });

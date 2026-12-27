@@ -24,6 +24,8 @@
   letter-spacing: -0.025em;
 }
 .admin-header nav {
+  overflow-x: auto;
+  white-space: nowrap;
   display: flex;
   gap: 1rem;
   font-size: 0.875rem;
@@ -43,6 +45,18 @@
   border: 0;
   background: transparent;
   font-size: 0.8125rem;
+}
+/* On phones every section stays visible, on a row of its own. */
+@media (max-width: 40rem) {
+  .admin-header > div {
+    flex-wrap: wrap;
+    gap: 0 1rem;
+    padding-top: 0.25rem;
+  }
+  .admin-header nav {
+    order: 1;
+    flex-basis: 100%;
+  }
 }
 main.admin-shell {
   padding-block: 1.75rem 4rem;
@@ -156,7 +170,7 @@ label:has(input[type='file']:focus-visible) {
 .article-list li {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 2.5rem 7rem 11rem 9rem;
+  grid-template-columns: minmax(0, 1fr) 2.5rem minmax(0, 10rem) 11rem minmax(0, 12rem) 8.5rem;
   align-items: center;
   gap: 0 1rem;
   min-height: 3.25rem;
@@ -169,6 +183,15 @@ label:has(input[type='file']:focus-visible) {
 }
 .article-list li:is(:hover, :focus-within) {
   background: var(--muted);
+}
+/* Authors see only their own articles, so the column is left out for them. */
+.article-list li:not(:has(.article-author)) {
+  grid-template-columns: minmax(0, 1fr) 2.5rem minmax(0, 10rem) 11rem 8.5rem;
+}
+.article-author {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .article-list a {
   overflow: hidden;
@@ -215,8 +238,9 @@ label:has(input[type='file']:focus-visible) {
   border-color: var(--destructive);
   background: var(--destructive);
 }
-@media (max-width: 48rem) {
-  .article-list li {
+@media (max-width: 64rem) {
+  .article-list li,
+  .article-list li:not(:has(.article-author)) {
     grid-template-columns: auto auto 1fr;
     padding-block: 0.75rem;
   }
@@ -224,9 +248,81 @@ label:has(input[type='file']:focus-visible) {
     grid-column: 1 / -1;
     white-space: normal;
   }
-  .article-list time {
+  .article-list :is(time, .article-author) {
     display: none;
   }
+}
+
+.record-list {
+  margin-top: 1.25rem;
+  border-block: 1px solid var(--border);
+}
+.record-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 9rem minmax(0, 12rem) 8.5rem 6rem;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  min-height: 3.25rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+}
+.record-list.users li {
+  grid-template-columns: minmax(0, 1fr) 10rem 9rem 7rem;
+}
+.record-list li + li {
+  border-top: 1px solid var(--border);
+}
+.record-list :is(strong, p > a) {
+  overflow-wrap: anywhere;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--foreground);
+}
+.record-list [data-inactive] strong {
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+.record-list a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.record-error {
+  color: var(--destructive);
+}
+@media (prefers-color-scheme: dark) {
+  .record-error {
+    color: #f2a3aa;
+  }
+}
+@media (max-width: 48rem) {
+  .record-list li,
+  .record-list.users li {
+    grid-template-columns: 1fr auto;
+  }
+  .record-list li > :is(div, strong) {
+    grid-column: 1 / -1;
+  }
+  .record-list li > span:empty {
+    display: none;
+  }
+  .record-list.users li > :is(span, select) {
+    justify-self: start;
+  }
+}
+fieldset:disabled label:has(input[type='file']) {
+  opacity: 0.5;
+  pointer-events: none;
+}
+.changes {
+  display: flex;
+  align-items: end;
+  gap: 0.75rem;
+  margin-block: 0.75rem;
+}
+.changes textarea {
+  flex: 1;
+  field-sizing: content;
 }
 
 .editor-bar {
@@ -399,6 +495,8 @@ label:has(input[type='file']:focus-visible) {
   text-underline-offset: 4px;
 }
 .editor-end {
+  display: flex;
+  flex-wrap: wrap;
   margin-top: 3rem;
   color: var(--muted-foreground);
 }

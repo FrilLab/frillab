@@ -46,6 +46,7 @@ test('frontmatter is strict about shape, dates, slugs and unknown fields', () =>
   const fails = (from: string | RegExp, to: string) => assert.throws(() => parseDocument(markdown().replace(from, to)), DocumentError, to);
   fails(/slug: .*/, 'slug: ../etc');
   fails(/slug: .*/, 'slug: category');
+  fails(/slug: .*/, 'slug: topic');
   fails(/createdAt: .*/, 'createdAt: 2026-13-40');
   fails(/createdAt: .*/, 'createdAt: "2026-12-28T00:00:00+09:00"');
   fails(/schemaVersion: 1/, 'schemaVersion: 2');
@@ -120,22 +121,25 @@ test('validation compares an article with its neighbours', () => {
   assert.ok(codes({ slug: 'old-name' }, 'x', { others }).includes('slug.conflict'));
   assert.ok(codes({ translationKey: 'key' }, 'x', { others }).includes('translation.duplicate'));
   assert.ok(codes({ title: 'same  title' }, 'x', { others }).includes('content.duplicate'));
+  assert.ok(codes({ topic: undefined }).includes('topic.missing'));
+  assert.ok(!codes({ topic: 'open-source' }).includes('topic.missing'));
+  assert.ok(codes({ translationKey: 'key', locale: 'ko', topic: 'ai' }, 'x', { others }).includes('translation.topic'));
   const translated = codes({ slug: 'taken', translationKey: 'key', locale: 'ko', title: '제목', category: 'release' }, 'x', { others });
   assert.ok(translated.includes('translation.category'));
   assert.ok(!translated.includes('slug.conflict'));
 });
 
-test('publishing is reachable only through review and approval', () => {
+test('publishing is reachable only through approval', () => {
   assert.deepEqual(statuses.filter((s) => next(s, 'publish')), ['approved']);
-  assert.deepEqual(statuses.filter((s) => next(s, 'approve')), ['review']);
+  assert.deepEqual(statuses.filter((s) => next(s, 'approve')), ['draft', 'review']);
   assert.deepEqual(statuses.filter((s) => !next(s, 'edit')), ['publishing']);
   assert.equal(next('publishing', 'failed'), 'approved');
 });
 
 test('a new translation starts without text', () => {
-  const copy = newTranslation(article({ cover: { media: id, alt: 'English' }, tags: ['a'] }), 'ko');
+  const copy = newTranslation(article({ cover: { media: id, alt: 'English' }, tags: ['a'], topic: 'cloud' }), 'ko');
   assert.equal(copy.title + copy.description + copy.cover?.alt, '');
-  assert.deepEqual([copy.locale, copy.tags], ['ko', ['a']]);
+  assert.deepEqual([copy.locale, copy.tags, copy.topic], ['ko', ['a'], 'cloud']);
   assert.equal(slugify('  FrilSub 2.0: Résumé! '), 'frilsub-2-0-resume');
   assert.equal(slugify('한국어 제목'), '');
 });

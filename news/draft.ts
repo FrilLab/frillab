@@ -28,6 +28,7 @@ export function newTranslation(source: Article, locale: NewsLocale, now = new Da
     ...blank,
     slug: source.slug,
     category: source.category,
+    topic: source.topic,
     tags: source.tags,
     translationKey: source.translationKey,
     cover: source.cover && { media: source.cover.media, alt: '' },

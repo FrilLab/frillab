@@ -23,11 +23,10 @@ export function newsRoutes(): Plugin {
         const path = (req.url ?? '/').split('?')[0];
         if (!NEWS.test(path)) return next();
         try {
-          const { renderNews, NEWS_TEMPLATE } = (await server.ssrLoadModule('/scripts/build-news.tsx')) as typeof import('./build-news');
+          const { renderNews, newsOptions, NEWS_TEMPLATE } = (await server.ssrLoadModule('/scripts/build-news.tsx')) as typeof import('./build-news');
           const { files } = await renderNews({
             template: await readFile(join(server.config.root, NEWS_TEMPLATE), 'utf8'),
-            content: process.env.NEWS_CONTENT_DIR ?? join(server.config.root, 'content'),
-            mediaBase: process.env.MEDIA_PUBLIC_BASE_URL || '/media',
+            ...newsOptions(process.env, join(server.config.root, 'content')),
           });
           const name = decodeURIComponent(path.slice(1));
           const file = files.get(name);

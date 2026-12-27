@@ -5,9 +5,9 @@ slug: vite-dev-server-rce
 title: Vite 개발 서버 네트워크 노출 시 원격 코드 실행 주의
 description: 개발 서버를 --host로 네트워크에 노출했다면 조작된 HTTP 요청만으로 코드가 실행될 수 있습니다. 영향 버전과 패치 버전을 정리했습니다.
 category: news
+topic: security
 tags:
   - vite
-  - security
 locale: ko
 translationKey: vite-dev-server-rce
 status: draft

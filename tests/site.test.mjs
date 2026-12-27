@@ -78,6 +78,12 @@ test('redirect destinations are fixed HTTPS URLs on approved hosts', () => {
       assert.equal(status, '301');
       continue;
     }
+    // The feed moved once. It stays in its language too.
+    const feed = /^((?:\/(?:ko|ja))?\/news)\/rss\.xml$/.exec(path);
+    if (feed) {
+      assert.deepEqual([destination, status], [feed[1] + '/feed.xml', '301']);
+      continue;
+    }
     assert.match(path, /^\/[a-z-]+$/);
     assert.ok(!paths.has(path));
     paths.add(path);

@@ -1,14 +1,19 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join, normalize, resolve } from 'node:path';
 import { Readable } from 'node:stream';
+import { getPlatformProxy } from 'wrangler';
+import { newsLocales } from '../../news/schema';
 import { createApp } from './app';
-import { LocalAuthenticator, MemoryRateLimiter } from './auth';
+import { MemoryRateLimiter } from './auth';
+import { LocalAuthenticator, localUsers } from './auth-local';
+import type { Database } from './db';
 import { HttpLinkChecker, type LinkChecker } from './links';
 import { nodeProbe } from './links-node';
 import { buildSite, LocalPublisher } from './publisher-local';
-import { LocalStorageAdapter } from './storage-local';
+import { type R2BucketLike, R2Storage } from './storage-r2';
+import type { Identity } from './users';
 
 const repository = resolve(import.meta.dirname, '../..');
 const types: Record<string, string> = {
@@ -30,6 +35,39 @@ async function staticFile(root: string, path: string): Promise<Response> {
   return new Response(missing ? new Uint8Array(missing) : 'Not found', { status: 404, headers: { 'content-type': types['.html'] } });
 }
 
+/** Cloudflare's own local D1 and R2, set up from the same file as production. `persist: null` keeps nothing. */
+export async function openLocal(persist: string | null) {
+  const proxy = await getPlatformProxy<{ DB: Database; MEDIA_BUCKET: R2BucketLike }>({
+    configPath: join(repository, 'admin/wrangler.jsonc'),
+    persist: persist === null ? false : { path: join(persist, 'v3') },
+  });
+  await migrateLocal(proxy.env.DB);
+  return proxy;
+}
+
+/** Applies new migrations, and records them where `wrangler d1 migrations` looks. */
+async function migrateLocal(db: Database) {
+  await db.prepare('CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)').run();
+  const { results } = await db.prepare('SELECT name FROM d1_migrations').all<{ name: string }>();
+  const folder = join(repository, 'admin/migrations');
+  for (const name of (await readdir(folder)).filter((file) => file.endsWith('.sql')).sort()) {
+    if (results.some((row) => row.name === name)) continue;
+    const sql = (await readFile(join(folder, name), 'utf8')).replace(/^\s*--.*$/gm, '');
+    const statements = sql.split(/;\s*(?:\n|$)/).filter((part) => part.trim());
+    await db.batch([...statements.map((part) => db.prepare(part)), db.prepare('INSERT INTO d1_migrations (name) VALUES (?)').bind(name)]);
+  }
+}
+
+/** One account per role. They exist only in local databases, under the `local` provider. */
+export const seedUsers = (db: Database) =>
+  db.batch(
+    [...localUsers, 'automation'].map((name) =>
+      db
+        .prepare(`INSERT OR IGNORE INTO users (id, identity_provider, identity_subject, email, role, created_at, updated_at) VALUES (?, 'local', ?, ?, ?, ?, ?)`)
+        .bind('local-' + name, name, name === 'automation' ? null : name + '@localhost', name, ...Array(2).fill('2026-01-01T00:00:00.000Z')),
+    ),
+  );
+
 export type LocalOptions = {
   root: string;
   port?: number;
@@ -39,9 +77,11 @@ export type LocalOptions = {
   build?: (contentDir: string, outDir: string) => Promise<void>;
   seed?: string;
   now?: () => Date;
+  /** Loads the articles in `content/`, so there is something to try. */
+  samples?: boolean;
 };
 
-/** The whole platform without Cloudflare: same API, file storage, local builds. */
+/** The whole platform without an account: same API, Cloudflare's local D1 and R2, local builds. */
 export async function startLocal(options: LocalOptions) {
   await mkdir(options.root, { recursive: true });
   const adminKey = options.adminKey ?? (await localKey(join(options.root, 'admin-key')));
@@ -51,13 +91,17 @@ export async function startLocal(options: LocalOptions) {
     build: options.build ?? buildSite(repository),
   });
   await publisher.prepare();
+  const { env, dispose } = await openLocal(join(options.root, 'cloudflare'));
+  await seedUsers(env.DB);
   const app = createApp({
-    storage: new LocalStorageAdapter(join(options.root, 'storage')),
+    db: env.DB,
+    storage: new R2Storage(env.MEDIA_BUCKET),
     auth: new LocalAuthenticator({ adminKey, automationToken: options.automationToken }),
-    limiter: new MemoryRateLimiter(60),
+    limiter: new MemoryRateLimiter(240),
     links: options.links ?? new HttpLinkChecker(nodeProbe),
     publisher,
     automation: Boolean(options.automationToken),
+    siteUrl: '',
     now: options.now,
     assets: async (path) => {
       const root = join(repository, 'dist-admin');
@@ -65,6 +109,17 @@ export async function startLocal(options: LocalOptions) {
       return found.status === 404 && !path.startsWith('/assets/') ? staticFile(root, '/index.html') : found;
     },
   });
+  if (options.samples) {
+    const admin: Identity = { id: 'local-admin', role: 'admin', name: 'admin@localhost' };
+    for (const locale of newsLocales)
+      for (const name of await readdir(join(repository, 'content/news', locale)).catch(() => []))
+        await app.articles
+          .import(admin, await readFile(join(repository, 'content/news', locale, name), 'utf8'), () => publisher.live())
+          // Already there, or changed here since. Either way the local copy stays.
+          .catch(() => {});
+  }
+  // Production does this on a schedule.
+  const timer = setInterval(() => void app.maintain(), 60_000);
   const server = createServer((incoming, outgoing) => {
     respond(incoming, outgoing).catch((error) => {
       console.error(error);
@@ -80,7 +135,7 @@ export async function startLocal(options: LocalOptions) {
       ...(['GET', 'HEAD'].includes(method) ? {} : { body: Readable.toWeb(incoming) as ReadableStream, duplex: 'half' }),
     } as RequestInit);
     const dynamic = /^\/(?:admin(?:\/|$)|media\/)/.test(url.pathname);
-    const response = dynamic ? await app(request) : await staticFile(publisher.site, url.pathname);
+    const response = dynamic ? await app.handle(request) : await staticFile(publisher.site, url.pathname);
     outgoing.writeHead(response.status, Object.fromEntries(response.headers));
     outgoing.end(method === 'HEAD' ? undefined : Buffer.from(await response.arrayBuffer()));
   }
@@ -88,7 +143,14 @@ export async function startLocal(options: LocalOptions) {
   await new Promise<void>((done) => server.listen(options.port ?? 0, '127.0.0.1', done));
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : 0;
-  return { url: `http://localhost:${port}`, adminKey, publisher, close: () => new Promise((done) => server.close(done)) };
+  return {
+    url: `http://localhost:${port}`, adminKey, publisher,
+    close: async () => {
+      clearInterval(timer);
+      await new Promise((done) => server.close(done));
+      await dispose();
+    },
+  };
 }
 
 async function localKey(file: string) {
@@ -104,6 +166,7 @@ if (process.argv[1] === import.meta.filename) {
     root: join(repository, '.local'),
     port: Number(process.env.PORT ?? 8788),
     automationToken: process.env.AUTOMATION_TOKEN,
+    samples: true,
   });
-  console.log(`Site   ${url}/news\nAdmin  ${url}/admin/news\nKey    ${adminKey}`);
+  console.log(`Site   ${url}/news\nAdmin  ${url}/admin/news\nKey    ${adminKey} (users: ${localUsers.join(', ')})`);
 }

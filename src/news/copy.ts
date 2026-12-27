@@ -1,4 +1,4 @@
-import type { Category, NewsLocale } from '../../news/schema';
+import type { Category, NewsLocale, Topic } from '../../news/schema';
 
 type Copy = {
   /** Name of the language itself, for language links. */
@@ -9,10 +9,14 @@ type Copy = {
   description: string;
   rss: string;
   categories: Record<Category, string>;
+  topic: string;
+  topics: Record<Topic, string>;
+  category: string;
   all: string;
   search: string;
   results: string;
   noResults: string;
+  searchFailed: string;
   empty: string;
   newer: string;
   older: string;
@@ -22,6 +26,7 @@ type Copy = {
   sources: string;
   accessed: string;
   related: string;
+  adjacent: string;
   share: string;
   copy: string;
   copied: string;
@@ -43,10 +48,14 @@ export const newsCopy: Record<NewsLocale, Copy> = {
     description: 'News, engineering notes, videos and releases from FrilLab.',
     rss: 'RSS',
     categories: { news: 'News', engineering: 'Engineering', video: 'Video', release: 'Release' },
+    topic: 'Topic',
+    topics: { ai: 'AI', security: 'Security', devtools: 'DevTools', cloud: 'Cloud', 'open-source': 'Open Source' },
+    category: 'Category',
     all: 'All',
     search: 'Search',
     results: 'Search results',
     noResults: 'No matching posts.',
+    searchFailed: 'Search is not available right now.',
     empty: 'No posts in English yet.',
     newer: 'Newer',
     older: 'Older',
@@ -56,6 +65,7 @@ export const newsCopy: Record<NewsLocale, Copy> = {
     sources: 'Sources',
     accessed: 'accessed',
     related: 'Related',
+    adjacent: 'More posts',
     share: 'Share',
     copy: 'Copy',
     copied: 'Copied',
@@ -71,14 +81,18 @@ export const newsCopy: Record<NewsLocale, Copy> = {
     language: '한국어',
     skip: '본문으로 이동',
     github: 'GitHub',
-    title: '소식',
-    description: 'FrilLab의 소식, 기술 이야기, 영상, 릴리스를 전합니다.',
+    title: '뉴스',
+    description: 'FrilLab의 뉴스, 기술 글, 영상, 릴리스를 전합니다.',
     rss: 'RSS',
-    categories: { news: '소식', engineering: '엔지니어링', video: '영상', release: '릴리스' },
+    categories: { news: '뉴스', engineering: '기술 글', video: '영상', release: '릴리스' },
+    topic: '토픽',
+    topics: { ai: 'AI', security: '보안', devtools: '개발 도구', cloud: '클라우드', 'open-source': '오픈소스' },
+    category: '카테고리',
     all: '전체',
     search: '검색',
     results: '검색 결과',
     noResults: '일치하는 글이 없습니다.',
+    searchFailed: '지금은 검색할 수 없습니다.',
     empty: '아직 한국어로 발행된 글이 없습니다.',
     newer: '이후 글',
     older: '이전 글',
@@ -88,6 +102,7 @@ export const newsCopy: Record<NewsLocale, Copy> = {
     sources: '출처',
     accessed: '확인일',
     related: '관련 글',
+    adjacent: '이어지는 글',
     share: '공유',
     copy: '복사',
     copied: '복사됨',
@@ -106,11 +121,15 @@ export const newsCopy: Record<NewsLocale, Copy> = {
     title: 'ニュース',
     description: 'FrilLabのお知らせ、技術記事、動画、リリース情報をお届けします。',
     rss: 'RSS',
-    categories: { news: 'お知らせ', engineering: 'エンジニアリング', video: '動画', release: 'リリース' },
+    categories: { news: 'ニュース', engineering: '技術記事', video: '動画', release: 'リリース' },
+    topic: 'トピック',
+    topics: { ai: 'AI', security: 'セキュリティ', devtools: '開発ツール', cloud: 'クラウド', 'open-source': 'オープンソース' },
+    category: 'カテゴリー',
     all: 'すべて',
     search: '検索',
     results: '検索結果',
     noResults: '一致する記事はありません。',
+    searchFailed: '現在、検索できません。',
     empty: '日本語の記事はまだありません。',
     newer: '新しい記事',
     older: '過去の記事',
@@ -120,6 +139,7 @@ export const newsCopy: Record<NewsLocale, Copy> = {
     sources: '出典',
     accessed: '確認日',
     related: '関連記事',
+    adjacent: '前後の記事',
     share: '共有',
     copy: 'コピー',
     copied: 'コピーしました',

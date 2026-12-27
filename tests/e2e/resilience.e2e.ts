@@ -12,6 +12,7 @@ describe('no text is lost', () => {
     await t.page.getByLabel('Title', { exact: true }).fill('Resilient');
     await t.page.getByLabel('Summary').fill('A summary');
     await t.page.getByLabel('Category').selectOption('engineering');
+    await t.page.getByLabel('Topic').selectOption('devtools');
     await bodyOf(t.page).fill('First');
     await saved(t.page);
   });

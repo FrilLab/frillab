@@ -35,6 +35,18 @@
         "engineering",
         "video",
         "release"
+      ],
+      "description": "The kind of article."
+    },
+    "topic": {
+      "description": "The main subject. Required to publish.",
+      "type": "string",
+      "enum": [
+        "ai",
+        "security",
+        "devtools",
+        "cloud",
+        "open-source"
       ]
     },
     "tags": {

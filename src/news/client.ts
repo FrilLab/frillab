@@ -1,7 +1,7 @@
 import './news.css';
 
 type Entry = {
-  url: string; title: string; description: string; category: string;
+  url: string; title: string; description: string; category: string; topic?: string;
   date: string; day: string; tags: string[]; thumb: string | null;
   language?: string; languageName?: string;
 };
@@ -53,23 +53,25 @@ const results = document.querySelector<HTMLElement>('[data-results]');
 const template = document.querySelector<HTMLTemplateElement>('template[data-row]');
 const status = document.querySelector<HTMLElement>('[data-search-status]');
 if (input && results && template && status) {
-  let index: Promise<Entry[]> | undefined;
-  const load = (): Promise<Entry[]> =>
+  let index: Promise<Entry[] | null> | undefined;
+  /** Null when the index could not be loaded. The next keystroke tries again. */
+  const load = () =>
     (index ??= fetch(input.dataset.search!)
-      .then((response) => (response.ok ? (response.json() as Promise<Entry[]>) : []))
+      .then((response) => (response.ok ? (response.json() as Promise<Entry[]>) : Promise.reject(new Error())))
       .catch(() => {
         index = undefined;
-        return [];
+        return null;
       }));
   const normalize = (value: string) => value.normalize('NFKC').toLowerCase();
   const render = async () => {
     const words = normalize(input.value).split(/\s+/).filter(Boolean);
-    const entries = words.length ? await load() : [];
+    const loaded = words.length ? await load() : [];
+    const entries = loaded ?? [];
     if (words.join() !== normalize(input.value).split(/\s+/).filter(Boolean).join()) return;
     const found = entries
       .map((entry) => {
         const title = normalize(entry.title);
-        const rest = normalize([entry.description, entry.category, ...entry.tags].join(' '));
+        const rest = normalize([entry.description, entry.topic ?? '', entry.category, ...entry.tags].join(' '));
         if (!words.every((w) => title.includes(w) || rest.includes(w))) return null;
         return { entry, score: words.filter((w) => title.includes(w)).length };
       })
@@ -85,6 +87,8 @@ if (input && results && template && status) {
         link.textContent = entry.title;
         field('description').textContent = entry.description;
         field('category').textContent = entry.category;
+        if (entry.topic) field('topic').textContent = entry.topic;
+        else field('topic').remove();
         const time = field<HTMLTimeElement>('date');
         time.dateTime = entry.date;
         time.textContent = entry.day;
@@ -104,7 +108,7 @@ if (input && results && template && status) {
     for (const part of document.querySelectorAll<HTMLElement>('[data-listing]')) part.hidden = searching;
     results.hidden = !found.length;
     status.hidden = !searching || found.length > 0;
-    status.textContent = status.hidden ? '' : (input.dataset.empty ?? '');
+    status.textContent = status.hidden ? '' : ((loaded ? input.dataset.empty : input.dataset.failed) ?? '');
   };
   input.hidden = false;
   input.addEventListener('focus', () => void load(), { once: true });

@@ -25,6 +25,7 @@ describe('publishing in a browser', () => {
     await t.page.getByLabel('Summary').fill('Written, reviewed and published in a t.browser.');
     assert.equal(await t.page.getByLabel('URL', { exact: true }).inputValue(), 'browser-flow-works');
     await t.page.getByLabel('Category').selectOption('engineering');
+    await t.page.getByLabel('Topic').selectOption('devtools');
     await t.page.getByTestId('cover-file').setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from(png(2400, 1350, { seed: 90 })) });
     await t.page.getByLabel('Alternative text').fill('Grey cover');
     await t.page.getByTestId('upload-size').filter({ hasText: '1920×1080' }).waitFor();
@@ -94,11 +95,18 @@ describe('publishing in a browser', () => {
     t.watch(p);
     p.setDefaultTimeout(6_000);
     const id = await t.page.locator('.article-list a').first().getAttribute('href');
-    for (const [name, path] of [['list', '/news'], ['article', '/news/browser-flow-works'], ['ja', '/ja/news'], ['dashboard', '/admin/news'], ['editor', id!], ['media', '/admin/media']]) {
+    for (const [name, path] of [['list', '/news'], ['article', '/news/browser-flow-works'], ['ja', '/ja/news'], ['dashboard', '/admin/news'], ['editor', id!], ['media', '/admin/media'], ['publications', '/admin/publications'], ['users', '/admin/users']]) {
       await p.goto(t.server.url + path);
       await p.locator('h1, .body-input').first().waitFor();
       const overflow = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       assert.ok(overflow <= 0, `${path} overflows by ${overflow}px`);
+      if (path.startsWith('/admin')) {
+        await p.getByText('Loading…').waitFor({ state: 'hidden' });
+        for (const link of await p.locator('.admin-header nav a').all()) {
+          const box = (await link.boundingBox())!;
+          assert.ok(box.x >= 0 && box.x + box.width <= 360, `${await link.innerText()} is cut off`);
+        }
+      }
       await t.shot('phone-' + name, p);
     }
     await p.goto(t.server.url + id!);
@@ -106,6 +114,24 @@ describe('publishing in a browser', () => {
     await p.locator('.preview').waitFor();
     assert.equal(await p.locator('.write').isVisible(), false);
     await phone.close();
+  });
+
+  test('a published article is withdrawn, and the text stays', async () => {
+    await t.page.locator('.article-list a').first().click();
+    let question = '';
+    t.page.once('dialog', (dialog) => {
+      question = dialog.message();
+      void dialog.accept();
+    });
+    await t.page.getByRole('button', { name: 'Withdraw' }).click();
+    await t.page.getByText('Readers can still see the page until this finishes.').waitFor();
+    await t.page.locator('[data-status="archived"]').waitFor({ timeout: 60_000 });
+    assert.match(question, /until the site is rebuilt/);
+    assert.equal((await t.context.request.get(t.server.url + '/news/browser-flow-works')).status(), 404);
+    assert.match(await bodyOf(t.page).inputValue(), /^Intro\./);
+    await t.page.getByRole('link', { name: 'Publishing' }).click();
+    await t.page.locator('.record-list li').nth(1).waitFor();
+    await t.shot('publications');
   });
 
   test('nothing violated the content security policy or threw', () => assert.deepEqual(t.problems, []));

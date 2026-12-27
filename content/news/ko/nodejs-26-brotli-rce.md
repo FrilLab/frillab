@@ -5,9 +5,9 @@ slug: nodejs-26-brotli-rce
 title: Node.js 26.0 사용자가 지금 막아야 할 Brotli 취약점
 description: 조작된 압축 데이터로 원격 코드 실행까지 이어질 수 있는 CVE-2026-111497이 Node.js 26.0.0부터 26.12.0까지 영향을 줍니다. 이후 보안 릴리스까지 고려하면 26.15.0 이상으로 올려야 합니다.
 category: news
+topic: security
 tags:
   - nodejs
-  - security
 locale: ko
 translationKey: 20261228-nodejs-26-brotli-rce
 status: published

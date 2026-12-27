@@ -34,9 +34,10 @@ export async function open({ site = true } = {}) {
     shot: async (name: string, p = page) => {
       if (shots) await p.screenshot({ path: join(shots, name + '.png'), fullPage: true });
     },
-    signIn: async (p = page) => {
+    signIn: async (p = page, role: 'admin' | 'editor' | 'author' = 'admin') => {
       await p.goto(server.url + '/admin/news');
       await p.getByLabel('Access key').fill('key');
+      await p.getByLabel('Role').selectOption(role);
       await p.getByRole('button', { name: 'Sign in' }).click();
       await p.getByRole('heading', { name: 'Articles' }).waitFor();
     },

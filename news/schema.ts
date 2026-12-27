@@ -7,6 +7,8 @@ import { z } from 'zod';
 export const SCHEMA_VERSION = 1;
 export const newsLocales = ['en', 'ko', 'ja'] as const;
 export const categories = ['news', 'engineering', 'video', 'release'] as const;
+/** What an article is about. The category says what kind of article it is. */
+export const topics = ['ai', 'security', 'devtools', 'cloud', 'open-source'] as const;
 export const statuses = [
   'draft',
   'review',
@@ -16,10 +18,11 @@ export const statuses = [
   'archived',
 ] as const;
 /** First path segments below /news that a slug must not shadow. */
-export const reservedSlugs = ['category', 'tag', 'page', 'rss', 'search', 'manifest'];
+export const reservedSlugs = ['topic', 'category', 'tag', 'page', 'feed', 'rss', 'search', 'manifest'];
 
 export type NewsLocale = (typeof newsLocales)[number];
 export type Category = (typeof categories)[number];
+export type Topic = (typeof topics)[number];
 export type Status = (typeof statuses)[number];
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -69,7 +72,8 @@ export const articleSchema = z.strictObject({
   slug: slug.refine((value) => !reservedSlugs.includes(value), 'Reserved slug'),
   title: text(160),
   description: text(320),
-  category: z.enum(categories),
+  category: z.enum(categories).describe('The kind of article.'),
+  topic: z.enum(topics).optional().describe('The main subject. Required to publish.'),
   tags: z
     .array(z.string().max(40).regex(slugPattern))
     .max(8)

@@ -1,47 +1,66 @@
-/** Storage contract. Everything durable goes through it; nothing else knows about R2. */
-export type ObjectInfo = {
-  key: string;
-  etag: string;
-  size: number;
-  contentType: string;
-  /** Small JSON value returned by `list`, so listings never read bodies. */
-  summary: unknown;
-};
-export type StoredObject = ObjectInfo & { body: Uint8Array };
-export type PutOptions = {
-  contentType?: string;
-  summary?: unknown;
-  /** Write only if the stored object still has this etag, or only if none exists. */
-  ifMatch?: string | null;
-};
-export interface StorageAdapter {
-  get(key: string, range?: { offset: number; length: number }): Promise<StoredObject | null>;
-  head(key: string): Promise<ObjectInfo | null>;
-  put(key: string, body: Uint8Array | string, options?: PutOptions): Promise<{ etag: string }>;
-  delete(key: string): Promise<void>;
-  list(prefix: string): Promise<ObjectInfo[]>;
-}
+import type { Database, Statement } from './db';
 
-export class PreconditionFailed extends Error {}
+/** Blob contract. Metadata belongs to D1; this only moves bytes. */
+export interface BlobStorage {
+  get(key: string, range?: { offset: number; length: number }): Promise<Uint8Array | null>;
+  /** Never overwrites: a key names one fixed content, so an existing object is already right. */
+  put(key: string, body: Uint8Array | string, contentType: string): Promise<void>;
+  delete(key: string): Promise<void>;
+}
 
 const keyPattern = /^[A-Za-z0-9_][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_][A-Za-z0-9._-]*)*$/;
-/** Keys are always generated, but both adapters still refuse anything path-like. */
+/** Keys are always generated, but anything path-like is still refused. */
 export function assertKey(key: string) {
-  if (key.length > 512 || !keyPattern.test(key) || key.includes('..'))
-    throw new Error('Invalid storage key');
+  if (key.length > 512 || !keyPattern.test(key) || key.includes('..')) throw new Error('Invalid storage key');
 }
 
-export async function readJson<T>(
-  storage: StorageAdapter,
-  key: string,
-): Promise<{ value: T; etag: string } | null> {
-  const object = await storage.get(key);
-  return object && { value: JSON.parse(new TextDecoder().decode(object.body)) as T, etag: object.etag };
-}
+const LOOSE_AFTER_MS = 3600_000;
 
-export const writeJson = (
-  storage: StorageAdapter,
-  key: string,
-  value: unknown,
-  options: Omit<PutOptions, 'contentType'> = {},
-) => storage.put(key, JSON.stringify(value), { ...options, contentType: 'application/json' });
+/**
+ * Keeps R2 in step with D1 without a shared transaction:
+ * 1. note the key as loose, 2. write the object, 3. commit the row and `keep` the key together.
+ * A failure at any point leaves the previous version untouched and a key that `sweep` removes.
+ */
+export class ObjectStore {
+  constructor(
+    private readonly db: Database,
+    private readonly blobs: BlobStorage,
+    private readonly now: () => Date,
+  ) {}
+
+  read(key: string, range?: { offset: number; length: number }) {
+    return this.blobs.get(key, range);
+  }
+  async write(key: string, body: Uint8Array | string, contentType: string) {
+    await this.loose(key).run();
+    await this.blobs.put(key, body, contentType);
+  }
+  /** Marks a key for removal. */
+  loose(key: string): Statement {
+    return this.db.prepare('INSERT OR REPLACE INTO loose_objects (key, created_at) VALUES (?, ?)').bind(key, this.now().toISOString());
+  }
+  keep(key: string): Statement {
+    return this.db.prepare('DELETE FROM loose_objects WHERE key = ?').bind(key);
+  }
+
+  /** Deletes what has been loose for an hour. A key that a row does point to is only taken off the list. */
+  async sweep(limit = 50) {
+    const before = new Date(this.now().getTime() - LOOSE_AFTER_MS).toISOString();
+    const { results } = await this.db
+      .prepare(
+        `SELECT key, EXISTS (SELECT 1 FROM post_revisions WHERE content_key = key)
+           OR EXISTS (SELECT 1 FROM media WHERE id = replace(replace(replace(key, 'media/images/', ''), 'media/subtitles/', ''), 'media/attachments/', '')) AS used
+         FROM loose_objects WHERE created_at < ? LIMIT ?`,
+      )
+      .bind(before, limit)
+      .all<{ key: string; used: number }>();
+    for (const { key, used } of results) if (!used) await this.blobs.delete(key);
+    // One query, because the Workers Free plan allows only 50 per run.
+    if (results.length)
+      await this.db
+        .prepare('DELETE FROM loose_objects WHERE created_at < ? AND key IN (SELECT value FROM json_each(?))')
+        .bind(before, JSON.stringify(results.map((row) => row.key)))
+        .run();
+    return results.filter((row) => !row.used).length;
+  }
+}

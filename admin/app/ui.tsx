@@ -1,5 +1,6 @@
 import { cloneElement, type ComponentProps, createContext, type ReactElement, type ReactNode, useContext, useEffect, useId } from 'react';
 import { Button } from '../../src/components/ui/button';
+import type { Session } from './api';
 import { type AdminCopy, type AdminLocale, adminLocales } from './copy';
 
 export const LocaleContext = createContext<AdminLocale>('en');
@@ -61,6 +62,22 @@ export const formatBytes = (bytes: number) => {
 };
 export const formatTime = (iso: string, locale: AdminLocale) =>
   new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso));
+
+/** Pages without a total: counting every row would cost more than it tells. */
+export function Pager({ page, more, onPage }: { page: number; more: boolean; onPage: (page: number) => void }) {
+  const [t] = useCopy();
+  if (page === 1 && !more) return null;
+  return (
+    <nav className="news-pages" aria-label={t.page}>
+      {page > 1 ? <button type="button" onClick={() => onPage(page - 1)}>← {t.previous}</button> : <span />}
+      <span>{page}</span>
+      {more ? <button type="button" onClick={() => onPage(page + 1)}>{t.next} →</button> : <span />}
+    </nav>
+  );
+}
+
+export const SessionContext = createContext<Session | null>(null);
+export const useSession = () => useContext(SessionContext)!;
 
 export function navigate(path: string, replace = false) {
   history[replace ? 'replaceState' : 'pushState'](null, '', path);
