@@ -7,13 +7,17 @@ export type Category =
   | 'products'
   | 'spatial'
   | 'engineering';
+export type StoreKind = 'chromeWebStore' | 'vsCodeMarketplace';
 export type Project = {
   id: string;
   name: string;
   category: Category;
   description: Localized;
   repository?: string;
-  webStore?: string;
+  store?: {
+    kind: StoreKind;
+    url: string;
+  };
 };
 const github = 'https://github.com/FrilLab/';
 function project(
@@ -22,7 +26,7 @@ function project(
   category: Category,
   en: string,
   ko: string,
-  extra?: Pick<Project, 'webStore'>,
+  extra?: Pick<Project, 'store'>,
 ): Project {
   return {
     id,
@@ -86,8 +90,10 @@ export const projects: Project[] = [
     'Discover, inspect and export web assets and rendering resources locally.',
     '웹 에셋과 렌더링 리소스를 로컬에서 탐색·검사·내보내기.',
     {
-      webStore:
-        'https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn',
+      store: {
+        kind: 'chromeWebStore',
+        url: 'https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn',
+      },
     },
   ),
   project(
@@ -97,8 +103,10 @@ export const projects: Project[] = [
     'Detect, extract and edit web video subtitles locally.',
     '웹 영상 자막을 로컬에서 탐색·추출·편집.',
     {
-      webStore:
-        'https://chromewebstore.google.com/detail/frilsub/nnakjafaekccmdndoalljpedkmcmkhfe',
+      store: {
+        kind: 'chromeWebStore',
+        url: 'https://chromewebstore.google.com/detail/frilsub/nnakjafaekccmdndoalljpedkmcmkhfe',
+      },
     },
   ),
   project(
@@ -107,6 +115,12 @@ export const projects: Project[] = [
     'tools',
     'Local-first workspace knowledge and source-anchored notes.',
     '로컬 우선 작업공간 지식 관리 및 소스 위치 기반 노트.',
+    {
+      store: {
+        kind: 'vsCodeMarketplace',
+        url: 'https://marketplace.visualstudio.com/items?itemName=frillab.frilvault',
+      },
+    },
   ),
   project(
     'dustfril',
@@ -166,11 +180,13 @@ export function getProject(id: string): Project {
 export const directoryCopy = {
   en: {
     github: 'GitHub',
-    webStore: 'Chrome Web Store',
+    chromeWebStore: 'Chrome Web Store',
+    vsCodeMarketplace: 'VS Code Marketplace',
   },
   ko: {
     github: 'GitHub',
-    webStore: 'Chrome 웹 스토어',
+    chromeWebStore: 'Chrome 웹 스토어',
+    vsCodeMarketplace: 'VS Code 마켓플레이스',
   },
 } satisfies Record<Locale, Record<string, string>>;
 

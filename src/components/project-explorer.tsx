@@ -32,7 +32,9 @@ export function ProjectLinks({
 }) {
   const t = directoryCopy[locale];
   const links = [
-    project.webStore ? { href: project.webStore, label: t.webStore } : null,
+    project.store
+      ? { href: project.store.url, label: t[project.store.kind] }
+      : null,
     project.repository ? { href: project.repository, label: t.github } : null,
   ].filter((item): item is { href: string; label: string } => item !== null);
   if (links.length === 0) return null;

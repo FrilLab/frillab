@@ -216,9 +216,21 @@ test('only public repository destinations are published', () => {
     assert.ok(html.includes('aria-controls="workflow-detail"'));
     assert.ok(!urls.some((url) => isDomain(url.hostname, 'frilab.com')));
   }
-  for (const [path, storeLabel] of [
-    ['dist/index.html', 'Chrome Web Store'],
-    ['dist/ko.html', 'Chrome 웹 스토어'],
+  for (const [path, labels] of [
+    [
+      'dist/index.html',
+      {
+        chromeWebStore: 'Chrome Web Store',
+        vsCodeMarketplace: 'VS Code Marketplace',
+      },
+    ],
+    [
+      'dist/ko.html',
+      {
+        chromeWebStore: 'Chrome 웹 스토어',
+        vsCodeMarketplace: 'VS Code 마켓플레이스',
+      },
+    ],
   ]) {
     const html = read(path);
     const toolsStart = html.indexOf('<section id="tools"');
@@ -232,21 +244,29 @@ test('only public repository destinations are published', () => {
         toolsSection.indexOf('</li>', nameIndex),
       );
     };
-    for (const [name, repo, storeUrl] of [
+    for (const [name, repo, storeUrl, storeLabel] of [
       [
         'FrilLens',
         'https://github.com/FrilLab/frillens',
         'https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn',
+        labels.chromeWebStore,
       ],
       [
         'FrilSub',
         'https://github.com/FrilLab/frilsub',
         'https://chromewebstore.google.com/detail/frilsub/nnakjafaekccmdndoalljpedkmcmkhfe',
+        labels.chromeWebStore,
+      ],
+      [
+        'FrilVault',
+        'https://github.com/FrilLab/frilvault',
+        'https://marketplace.visualstudio.com/items?itemName=frillab.frilvault',
+        labels.vsCodeMarketplace,
       ],
     ]) {
       const row = rowFor(name);
       const rowUrls = linkUrls(row);
-      assert.ok(hasUrl(rowUrls, storeUrl), name + ' webStore');
+      assert.ok(hasUrl(rowUrls, storeUrl), name + ' store');
       assert.ok(hasUrl(rowUrls, repo), name + ' repo');
       assert.ok(
         row.includes('aria-label="' + name + ' — ' + storeLabel + '"'),
@@ -254,11 +274,15 @@ test('only public repository destinations are published', () => {
       );
       assert.ok(row.includes('>' + storeLabel + '<'), name + ' store label');
     }
-    for (const name of ['FrilVault', 'DustFril', 'Frilume']) {
+    for (const name of ['DustFril', 'Frilume']) {
       const rowUrls = linkUrls(rowFor(name));
       assert.ok(
-        !rowUrls.some((url) => url.hostname === 'chromewebstore.google.com'),
-        name + ' should not link Chrome Web Store',
+        !rowUrls.some(
+          (url) =>
+            url.hostname === 'chromewebstore.google.com' ||
+            url.hostname === 'marketplace.visualstudio.com',
+        ),
+        name + ' should not link external store',
       );
     }
   }
