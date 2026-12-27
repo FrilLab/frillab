@@ -39,6 +39,27 @@ export function decodeXmlEntities(text: string): string {
     );
 }
 
+function asciiLowerCode(code: number): number {
+  return code >= 65 && code <= 90 ? code + 32 : code;
+}
+
+function startsWithAsciiIgnoreCase(
+  input: string,
+  lowerPrefix: string,
+  offset: number,
+): boolean {
+  if (offset + lowerPrefix.length > input.length) return false;
+  for (let i = 0; i < lowerPrefix.length; i += 1) {
+    if (
+      asciiLowerCode(input.charCodeAt(offset + i)) !==
+      lowerPrefix.charCodeAt(i)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function isAsciiAlpha(code: number): boolean {
   return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
 }
@@ -82,27 +103,30 @@ function findTagClose(input: string, openIndex: number): number {
 }
 
 function findRawTextCloseEnd(
-  lower: string,
+  input: string,
   fromIndex: number,
   tagName: 'script' | 'style',
 ): number {
   const needle = `</${tagName}`;
   let searchFrom = fromIndex;
-  while (searchFrom < lower.length) {
-    const idx = lower.indexOf(needle, searchFrom);
-    if (idx === -1) return lower.length;
-    const afterName = idx + needle.length;
-    if (isTagBoundary(lower, afterName)) {
-      const closeGt = lower.indexOf('>', afterName);
-      return closeGt === -1 ? lower.length : closeGt + 1;
+  while (searchFrom < input.length) {
+    const idx = input.indexOf('<', searchFrom);
+    if (idx === -1) return input.length;
+    if (startsWithAsciiIgnoreCase(input, needle, idx)) {
+      const afterName = idx + needle.length;
+      if (isTagBoundary(input, afterName)) {
+        const closeGt = input.indexOf('>', afterName);
+        return closeGt === -1 ? input.length : closeGt + 1;
+      }
+      searchFrom = afterName;
+      continue;
     }
-    searchFrom = afterName;
+    searchFrom = idx + 1;
   }
-  return lower.length;
+  return input.length;
 }
 
 export function stripHtmlToPlainText(input: string): string {
-  const lower = input.toLowerCase();
   const out: string[] = [];
   let i = 0;
 
@@ -117,8 +141,8 @@ export function stripHtmlToPlainText(input: string): string {
       out.push(input.slice(i, lt));
     }
 
-    if (lower.startsWith('<!--', lt)) {
-      const commentEnd = lower.indexOf('-->', lt + 4);
+    if (input.startsWith('<!--', lt)) {
+      const commentEnd = input.indexOf('-->', lt + 4);
       out.push(' ');
       i = commentEnd === -1 ? input.length : commentEnd + 3;
       continue;
@@ -131,9 +155,11 @@ export function stripHtmlToPlainText(input: string): string {
     }
 
     const rawTag =
-      lower.startsWith('<script', lt) && isTagBoundary(lower, lt + 7)
+      startsWithAsciiIgnoreCase(input, '<script', lt) &&
+      isTagBoundary(input, lt + 7)
         ? 'script'
-        : lower.startsWith('<style', lt) && isTagBoundary(lower, lt + 6)
+        : startsWithAsciiIgnoreCase(input, '<style', lt) &&
+            isTagBoundary(input, lt + 6)
           ? 'style'
           : null;
 
@@ -144,9 +170,8 @@ export function stripHtmlToPlainText(input: string): string {
     }
 
     if (rawTag !== null) {
-      const isSelfClosing = input.slice(lt, gt).trimEnd().endsWith('/');
       out.push(' ');
-      i = isSelfClosing ? gt + 1 : findRawTextCloseEnd(lower, gt + 1, rawTag);
+      i = findRawTextCloseEnd(input, gt + 1, rawTag);
       continue;
     }
 
@@ -154,11 +179,13 @@ export function stripHtmlToPlainText(input: string): string {
     i = gt + 1;
   }
 
-  return out.join('').replace(/\s+/g, ' ').trim();
+  return out.join('');
 }
 
 export function stripHtmlTags(input: string): string {
-  return stripHtmlToPlainText(decodeXmlEntities(input));
+  return stripHtmlToPlainText(decodeXmlEntities(input))
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function extractTag(block: string, tagName: string): string | null {
