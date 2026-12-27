@@ -1,6 +1,35 @@
 # Ecosystem portal
 
-The homepage is an entry point, not a second provider registry. FrilAssets owns asset production and release metadata; FrilCraft owns component implementations; FrilRegistry owns the reviewed provider directory; FrilAdd owns file distribution and verification. Products consume compatible resources independently.
+The homepage is an entry point, not a second provider registry. Products consume compatible resources independently.
+
+## Project responsibilities
+
+These are ownership boundaries, not claims about what each project has already released.
+
+| Project | Responsibility |
+|---|---|
+| FrilAssets | Resource production, asset metadata, quality verification, provenance, licensing, public catalog, and resource publication |
+| FrilAdd | Resource discovery, verified file installation, dependency resolution, exact version management, integrity verification, update, removal, and restoration. The primary resource distribution mechanism |
+| FrilRegistry | Provider discovery, registration, reviewed revisions, and public directory management. Validate its contracts carefully before broader provider activation or production integrations |
+| FrilCraft | Reusable components, animations, interactions, and demonstrations |
+| FrilRemotion | Reusable video production engine: structured project validation, motion, audio, subtitles, and rendering. No security-news-specific editorial logic |
+| FrilStudio | End-user content creation and event service |
+| FrilLab | Public organization website: project discovery, technical articles, news, video showcases, and educational content |
+
+FrilLab publishes and presents content. It does not implement a resource package manager, asset production system, video renderer, or news automation CLI. Planned editorial content is described in the [roadmap](ROADMAP.md).
+
+## Independent-first development policy
+
+1. Each project must be independently usable.
+2. Stabilize existing contracts before expanding their public adoption.
+3. Validate Registry Manifest compatibility in isolated consumers.
+4. Preserve stable provider IDs, resource IDs, exact versions, and integrity guarantees.
+5. Avoid unnecessary cross-project runtime dependencies.
+6. Distribute resources through FrilAdd instead of bespoke installers.
+7. Use small integration fixtures to expose contract defects before full product integration.
+8. Introduce production automation only after the participating projects are sufficiently stable.
+9. Do not add databases, background services, or orchestration infrastructure without a demonstrated requirement.
+10. Maintain backward compatibility for published contracts.
 
 ## Website boundaries
 
