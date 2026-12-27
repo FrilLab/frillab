@@ -19,6 +19,7 @@ const LOOSE_AFTER_MS = 3600_000;
 /**
  * Keeps R2 in step with D1 without a shared transaction:
  * 1. note the key as loose, 2. write the object, 3. commit the row and `keep` the key together.
+ * Every key is used for one write only, so `sweep` never races with a writer.
  * A failure at any point leaves the previous version untouched and a key that `sweep` removes.
  */
 export class ObjectStore {
@@ -49,7 +50,7 @@ export class ObjectStore {
     const { results } = await this.db
       .prepare(
         `SELECT key, EXISTS (SELECT 1 FROM post_revisions WHERE content_key = key)
-           OR EXISTS (SELECT 1 FROM media WHERE id = replace(replace(replace(key, 'media/images/', ''), 'media/subtitles/', ''), 'media/attachments/', '')) AS used
+           OR EXISTS (SELECT 1 FROM media WHERE content_key = key) AS used
          FROM loose_objects WHERE created_at < ? LIMIT ?`,
       )
       .bind(before, limit)

@@ -126,6 +126,8 @@ CREATE TABLE publication_items (
 
 CREATE TABLE media (
   id TEXT PRIMARY KEY,
+  -- New for every upload. A key that cleanup may be deleting is therefore never used again.
+  content_key TEXT NOT NULL UNIQUE,
   kind TEXT NOT NULL,
   purpose TEXT NOT NULL,
   content_type TEXT NOT NULL,

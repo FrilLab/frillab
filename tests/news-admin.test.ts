@@ -528,3 +528,43 @@ test('unexpected errors stay opaque', async () => {
   assert.doesNotMatch(JSON.stringify(result.data), /storage unavailable/);
   assert.match(JSON.stringify(h.logs), /storage unavailable/);
 });
+
+test('a file uploaded again during cleanup keeps its bytes', async () => {
+  const h = await harness();
+  h.db.fail = (() => { let n = 0; return () => ++n === 2; })();
+  assert.equal((await upload(h, png())).status, 500);
+  h.db.fail = null;
+  h.clock.now += 2 * 3600_000;
+  // The cleanup has already chosen the leftover when the same file arrives again.
+  let id = '';
+  const { delete: remove } = h.storage;
+  h.storage.delete = async (key) => {
+    id ||= (await upload(h, png())).data.media.id;
+    return remove.call(h.storage, key);
+  };
+  await h.login();
+  await h.maintain();
+  assert.equal((await h.call('GET', `/media/${id}/file`)).status, 200);
+});
+
+test('a small cover that equals its own thumbnail stays in the library', async () => {
+  const h = await harness();
+  const thumb = (await upload(h, png(), 'purpose=thumbnail')).data.media.id;
+  const cover = (await upload(h, png(), `purpose=cover&alt=Small&name=small.png&sourceHash=${'c'.repeat(64)}&thumb=${thumb}`)).data.media;
+  assert.equal(cover.id, thumb);
+  const { items } = (await h.call('GET', '/media')).data;
+  assert.deepEqual(items.map((m: { purpose: string; alt: string; name: string; thumb?: string }) => [m.purpose, m.alt, m.name, m.thumb]), [['cover', 'Small', 'small.png', undefined]]);
+  assert.equal((await h.call('GET', `/media?purpose=cover&source=${'c'.repeat(64)}`)).data.items.length, 1);
+});
+
+test('deleting a cover keeps a thumbnail that is also used as an image', async () => {
+  const h = await harness();
+  const thumb = (await upload(h, png(4, 4, { seed: 1 }), 'purpose=thumbnail')).data.media.id;
+  const cover = (await upload(h, png(8, 8, { seed: 2 }), 'purpose=cover&thumb=' + thumb)).data.media.id;
+  await createArticle(h, {}, `![a](media:${thumb})`);
+  assert.equal((await h.call('POST', `/media/${cover}/trash`, { body: {} })).status, 200);
+  h.clock.now += 8 * 24 * 3600_000;
+  await h.login();
+  assert.equal((await h.call('DELETE', '/media/' + cover)).status, 200);
+  assert.equal((await h.call('GET', `/media/${thumb}/file`)).status, 200);
+});
