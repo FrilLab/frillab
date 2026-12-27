@@ -3,6 +3,7 @@ import './news.css';
 type Entry = {
   url: string; title: string; description: string; category: string;
   date: string; day: string; tags: string[]; thumb: string | null;
+  language?: string; languageName?: string;
 };
 
 /** Progressive enhancement only: every page is complete without this script. */
@@ -87,6 +88,12 @@ if (input && results && template && status) {
         const time = field<HTMLTimeElement>('date');
         time.dateTime = entry.date;
         time.textContent = entry.day;
+        const language = field('language');
+        if (entry.language) {
+          language.textContent = entry.languageName ?? '';
+          for (const part of [language, link, field('description')]) part.lang = entry.language;
+          link.hreflang = entry.language;
+        } else language.remove();
         const image = field<HTMLImageElement>('thumb');
         if (entry.thumb) image.src = entry.thumb;
         else image.remove();

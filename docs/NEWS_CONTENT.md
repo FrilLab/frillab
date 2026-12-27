@@ -55,7 +55,7 @@ npm install example
 | `category` | `news`, `engineering`, `video` or `release` |
 | `tags` | Up to 8, same characters as a slug |
 | `locale` | `en`, `ko` or `ja`: the language the text is actually written in |
-| `translationKey` | Shared by the translations of one article. At most one article per language |
+| `translationKey` | Shared by the translations of one article. At most one article per language. Lists in other languages show the original, labelled with its language |
 | `status` | Files and imports from tools must say `draft`. Only the server moves it further |
 | `createdAt`, `updatedAt`, `publishedAt` | UTC, `2026-12-28T00:00:00Z`. A future `publishedAt` is refused; there is no scheduling |
 | `cover` | `media`, `alt`, optional `caption` |
