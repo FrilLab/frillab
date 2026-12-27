@@ -1,7 +1,7 @@
 import { useRef } from 'react';
-import packageInfo from '../package.json';
 import { Hero } from './components/hero';
 import { SectionMark } from './components/section-mark';
+import { Arrow, SiteFooter, SiteHeader } from './components/site-chrome';
 import { useSiteMotion } from './lib/use-site-motion';
 import { copy, links, type Locale } from './content';
 import {
@@ -10,21 +10,6 @@ import {
   ProjectRow,
 } from './components/project-explorer';
 import { getProject, sectionCopy } from './projects';
-
-function Arrow() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 16 16"
-      width="16"
-      height="16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.4">
-      <path d="M4 12 12 4M4 4h8v8" />
-    </svg>
-  );
-}
 
 function TextLink({
   href,
@@ -50,36 +35,17 @@ export function App({ locale }: { locale: Locale }) {
   const s = sectionCopy[locale];
   return (
     <>
-      <a
-        href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:z-30 focus:bg-background focus:p-4">
-        {t.skip}
-      </a>
-      <header className="border-b border-border sticky top-0 z-20 w-full bg-background/80 backdrop-blur-sm">
-        <div className="shell flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-5">
-          <a
-            href={locale === 'ko' ? '/ko' : '/'}
-            className="brand-wordmark text-xl font-bold tracking-tight"
-            aria-label="FrilLab">
-            <span className="brand-fril">Fril</span>
-            <span className="brand-lab">Lab</span>
-          </a>
-          <div className="flex items-center gap-4 text-sm">
-            <a
-              href={locale === 'ko' ? '/' : '/ko'}
-              hrefLang={locale === 'ko' ? 'en' : 'ko'}
-              lang={locale === 'ko' ? 'en' : 'ko'}>
-              {t.lang}
-            </a>
-            <a
-              href={links.github}
-              className="project-link flex items-center gap-1">
-              {t.github}
-              <Arrow />
-            </a>
-          </div>
-        </div>
-      </header>
+      <SiteHeader
+        skip={t.skip}
+        home={locale === 'ko' ? '/ko' : '/'}
+        news={{ href: locale === 'ko' ? '/ko/news' : '/news', label: t.news }}
+        languages={[
+          locale === 'ko'
+            ? { href: '/', lang: 'en', label: t.lang }
+            : { href: '/ko', lang: 'ko', label: t.lang },
+        ]}
+        github={t.github}
+      />
       <main id="main" ref={mainRef} className="shell">
         <Hero locale={locale} />
         <section id="ecosystem" className="section">
@@ -152,22 +118,7 @@ export function App({ locale }: { locale: Locale }) {
           </div>
         </section>
       </main>
-      <footer className="border-t border-border">
-        <div className="shell flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-6 text-sm text-muted-foreground">
-          <span
-            className="brand-wordmark font-bold tracking-tight"
-            aria-label="FrilLab">
-            <span className="brand-fril">Fril</span>
-            <span className="brand-lab">Lab</span>
-          </span>
-          <a href="mailto:support@frillab.com" className="project-link">
-            support@frillab.com
-          </a>
-          <span data-site-version className="font-mono text-xs">
-            {'Version v' + packageInfo.version}
-          </span>
-        </div>
-      </footer>
+      <SiteFooter />
     </>
   );
 }

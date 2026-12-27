@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Arrow } from './site-chrome';
 import { Button } from './ui/button';
 import {
   directoryCopy,
@@ -9,20 +10,6 @@ import {
 } from '../projects';
 import type { Locale } from '../content';
 
-function Arrow() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 16 16"
-      width="16"
-      height="16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.4">
-      <path d="M4 12 12 4M4 4h8v8" />
-    </svg>
-  );
-}
 export function ProjectLinks({
   project,
   locale,

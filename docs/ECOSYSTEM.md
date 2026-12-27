@@ -16,7 +16,7 @@ These are ownership boundaries, not claims about what each project has already r
 | FrilStudio | End-user content creation and event service |
 | FrilLab | Public organization website: project discovery, technical articles, news, video showcases, and educational content |
 
-FrilLab publishes and presents content. It does not implement a resource package manager, asset production system, video renderer, or news automation CLI. Planned editorial content is described in the [roadmap](ROADMAP.md).
+FrilLab publishes and presents content. It does not implement a resource package manager, asset production system, video renderer, or news automation CLI. Its News platform accepts drafts from such tools through a [documented contract](NEWS_CONTENT.md#contract-for-ai-and-other-tools) and requires a person to approve them.
 
 ## Independent-first development policy
 

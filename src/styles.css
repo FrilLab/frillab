@@ -1,4 +1,6 @@
-@import 'tailwindcss';
+/* Scan the public site only. Automatic detection would also ship admin classes. */
+@import 'tailwindcss' source(none);
+@source './**/*.{ts,tsx}';
 
 :root {
   color-scheme: light dark;

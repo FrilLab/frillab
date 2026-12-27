@@ -33,6 +33,7 @@ export const copy = {
     support: 'Support',
     github: 'GitHub',
     lang: '한국어',
+    news: 'News',
   },
   ko: {
     title: 'FrilLab — 자유롭고 마찰 없는 소프트웨어 연구소',
@@ -58,5 +59,6 @@ export const copy = {
     support: '지원',
     github: 'GitHub',
     lang: 'English',
+    news: '소식',
   },
 } satisfies Record<Locale, Record<string, string>>;

@@ -19,6 +19,8 @@
   "ignorePatterns": [
     "dist/**",
     ".wrangler/**",
-    "node_modules/**"
+    "node_modules/**",
+    "dist-admin/**",
+    ".local/**"
   ]
 }

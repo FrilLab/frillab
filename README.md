@@ -10,7 +10,7 @@ The official website for [FrilLab](https://github.com/FrilLab). Production targe
 
 React 19, TypeScript 7, Oxlint, Vite, Tailwind CSS 4, shadcn/ui (New York, neutral), Node.js 24, npm, Cloudflare Workers Static Assets.
 
-No runtime server, database, authentication, tracking SDK or application secrets. English and Korean pages are prerendered at build time and hydrated in the browser.
+The public website has no runtime server, database, tracking SDK or application secrets. Pages are prerendered at build time. News is written in a separate, authenticated [admin](docs/NEWS.md) that publishes through pull requests; it has not been deployed yet.
 
 ## Development
 
@@ -19,9 +19,11 @@ npm ci
 npm run dev
 npm run check
 npm run preview
+npm run admin      # write and publish News locally
+npm run test:e2e   # the same in Chrome
 ```
 
-Use `npm run check` before submitting a pull request. It runs Oxlint lint (including React Hooks checks), TypeScript 7 type checking, the static build and output tests. Formatting is separate from lint. Type checking remains mandatory; type-aware linting can be evaluated separately.
+Use `npm run check` before submitting a pull request. It runs Oxlint lint (including React Hooks checks), TypeScript 7 type checking, both builds and all tests. Formatting is separate from lint. Type checking remains mandatory; type-aware linting can be evaluated separately.
 
 ## Deployment
 
@@ -34,6 +36,7 @@ See [deployment](docs/DEPLOYMENT.md). The production domain is a target, not a c
 - [Ecosystem portal and project boundaries](docs/ECOSYSTEM.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Deployment](docs/DEPLOYMENT.md)
+- [News operations](docs/NEWS.md), [content format and AI contract](docs/NEWS_CONTENT.md), [Cloudflare setup](docs/NEWS_CLOUDFLARE.md)
 - [Contribution policy](https://github.com/FrilLab/.github/blob/main/CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
 - [Security operations and repository settings](docs/SECURITY.md)
