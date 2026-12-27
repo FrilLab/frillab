@@ -2,10 +2,10 @@ import { MediaError, type MediaKind } from '../../news/media/inspect';
 import { type Purpose, purposes, TRASH_GRACE_MS, UPLOAD_MAX_BYTES } from '../../news/media/policy';
 import { enforcePolicy, mediaIdFor } from '../../news/media/record';
 import { mediaIdPattern, type MediaManifest } from '../../news/schema';
-import type { ArticleRecord, ArticleSummary } from './articles';
-import type { Identity } from './auth';
+import { audit, type Database, paged, type Statement, violates } from './db';
 import { ApiError } from './errors';
-import { PreconditionFailed, readJson, type StorageAdapter, writeJson } from './storage';
+import type { ObjectStore } from './storage';
+import { type Identity, seesAll } from './users';
 
 export type MediaRecord = {
   id: string;
@@ -20,26 +20,22 @@ export type MediaRecord = {
   alt: string;
   /** List-size variant of a cover. */
   thumb?: string;
-  /** SHA-256 of the file as chosen, so choosing it again uploads nothing. */
-  sourceHash?: string;
   sourceBytes: number;
   createdAt: string;
-  createdBy: string;
-  /** Set only when an approved article using it is released. */
+  /** Set only while a released article uses it. */
   public: boolean;
   trashedAt: string | null;
 };
-export type MediaUsage = {
-  files: number;
-  bytes: number;
-  sourceBytes: number;
-  byKind: Partial<Record<MediaKind, { files: number; bytes: number }>>;
-};
+export type MediaUsage = { files: number; bytes: number; sourceBytes: number; byKind: Partial<Record<MediaKind, { files: number; bytes: number }>> };
+export type MediaFilter = { view: 'all' | 'images' | 'unused' | 'trash'; page: number; source?: string; purpose?: string };
 
-const STALE_UPLOAD_MS = 3600_000;
-const blobKey = (id: string) => `media/${id}`;
-const metaKey = (id: string) => `media-meta/${id}.json`;
-const intentKey = (id: string) => `uploads/${id}.json`;
+const PAGE_SIZE = 60;
+/** The original name never becomes part of a key. */
+const newKey = (id: string) => {
+  const ext = id.split('.')[1];
+  const folder = /^(vtt|srt)$/.test(ext) ? 'subtitles' : /^(pdf|mp4|webm|mp3)$/.test(ext) ? 'attachments' : 'images';
+  return `media/${folder}/${crypto.randomUUID()}/${id}`;
+};
 
 const cleanName = (name: string) =>
   name.normalize('NFC').replace(/[^\p{L}\p{N}._ -]/gu, '').replace(/^\.+/, '').trim().slice(0, 120) || 'file';
@@ -67,23 +63,51 @@ export async function readLimited(request: Request, limit: number): Promise<Uint
   return bytes;
 }
 
+type Row = { content_key: string } & Omit<MediaRecord, 'contentType' | 'sourceBytes' | 'createdAt' | 'trashedAt' | 'public' | 'animated' | 'width' | 'height' | 'thumb'> & {
+  content_type: string; source_bytes: number; created_at: string; trashed_at: string | null; public: number; animated: number;
+  width: number | null; height: number | null; thumb: string | null;
+};
+const view = (row: Row): MediaRecord => ({
+  id: row.id, kind: row.kind, purpose: row.purpose, contentType: row.content_type, bytes: row.bytes,
+  width: row.width ?? undefined, height: row.height ?? undefined, animated: row.animated === 1, name: row.name, alt: row.alt,
+  thumb: row.thumb ?? undefined, sourceBytes: row.source_bytes, createdAt: row.created_at, public: row.public === 1, trashedAt: row.trashed_at,
+});
+
+/** A file counts as used through current and public revisions; a thumbnail while its cover is. */
+const usedBy = (revisions: string) => `(EXISTS (
+    SELECT 1 FROM revision_media rm JOIN posts p ON ${revisions} WHERE rm.media_id = m.id
+  ) OR EXISTS (
+    SELECT 1 FROM media c JOIN revision_media rm ON rm.media_id = c.id JOIN posts p ON ${revisions} WHERE c.thumb = m.id
+  ))`;
+const USED = usedBy('(p.current_revision_id = rm.revision_id OR p.published_revision_id = rm.revision_id)');
+const LIVE = usedBy('p.published_revision_id = rm.revision_id');
+/** A thumbnail (?1) that nothing refers to any more, not even an old revision. */
+const SPARE_THUMB = `id = ?1 AND purpose = 'thumbnail'
+  AND NOT EXISTS (SELECT 1 FROM media c WHERE c.thumb = ?1) AND NOT EXISTS (SELECT 1 FROM revision_media WHERE media_id = ?1)`;
+/** Authors see their own uploads, public files, and files in their own articles. */
+const VISIBLE = `(m.public = 1
+  OR EXISTS (SELECT 1 FROM media_owners o WHERE o.media_id = m.id AND o.user_id = ?1)
+  OR EXISTS (SELECT 1 FROM revision_media rm JOIN posts p ON p.current_revision_id = rm.revision_id WHERE rm.media_id = m.id AND p.author_id = ?1))`;
+
 export class MediaService {
   constructor(
-    private readonly storage: StorageAdapter,
+    private readonly db: Database,
+    private readonly store: ObjectStore,
     private readonly now: () => Date,
   ) {}
 
-  private key(id: string) {
+  /** Finds one file. To someone who may not see it, it does not exist. */
+  private async find(who: Identity | null, id: string): Promise<MediaRecord> {
+    return view(await this.row(who, id));
+  }
+  private async row(who: Identity | null, id: string): Promise<Row> {
     if (!mediaIdPattern.test(id)) throw new ApiError(404, 'media.not_found');
-    return id;
-  }
-  async record(id: string) {
-    const found = await readJson<MediaRecord>(this.storage, metaKey(this.key(id)));
-    if (!found) throw new ApiError(404, 'media.not_found');
-    return found;
-  }
-  private save(record: MediaRecord, ifMatch?: string | null) {
-    return writeJson(this.storage, metaKey(record.id), record, { summary: record, ifMatch });
+    const row = await this.db
+      .prepare(`SELECT m.* FROM media m WHERE m.id = ?2 AND (?3 OR ${VISIBLE})`)
+      .bind(who?.id ?? '', id, Number(who !== null && seesAll(who)))
+      .first<Row>();
+    if (!row) throw new ApiError(404, 'media.not_found');
+    return row;
   }
 
   async upload(who: Identity, request: Request, params: URLSearchParams): Promise<{ media: MediaRecord; duplicate: boolean }> {
@@ -99,152 +123,182 @@ export class MediaService {
       throw error;
     }
     const id = await mediaIdFor(info);
-    const thumb = params.get('thumb') ?? undefined;
-    if (thumb) await this.record(thumb);
-    const existing = await readJson<MediaRecord>(this.storage, metaKey(id));
-    if (existing) {
-      const { value, etag } = existing;
-      if (value.trashedAt || (thumb && !value.thumb)) {
-        const revived = { ...value, trashedAt: null, thumb: value.thumb ?? thumb };
-        await this.save(revived, etag);
-        return { media: revived, duplicate: true };
-      }
-      return { media: value, duplicate: true };
-    }
-    const at = this.now().toISOString();
-    const sourceHash = params.get('sourceHash');
+    const thumb = params.get('thumb');
+    if (thumb) await this.find(who, thumb);
+    const sourceHash = params.get('sourceHash') ?? '';
     const sourceBytes = Number(params.get('sourceBytes'));
-    const record: MediaRecord = {
-      id, purpose, kind: info.kind, contentType: info.contentType, bytes: info.clean.length,
-      width: info.width, height: info.height, animated: info.animated,
-      name: cleanName(params.get('name') ?? ''), alt: (params.get('alt') ?? '').slice(0, 300), thumb,
-      sourceHash: /^[0-9a-f]{64}$/.test(sourceHash ?? '') ? sourceHash! : undefined,
-      sourceBytes: Number.isSafeInteger(sourceBytes) && sourceBytes > 0 ? sourceBytes : bytes.length,
-      createdAt: at, createdBy: who.id, public: false, trashedAt: null,
+    const given = {
+      purpose, name: cleanName(params.get('name') ?? ''), alt: (params.get('alt') ?? '').slice(0, 300),
+      source_hash: /^[0-9a-f]{64}$/.test(sourceHash) ? sourceHash : null,
+      source_bytes: Number.isSafeInteger(sourceBytes) && sourceBytes > 0 ? sourceBytes : bytes.length,
     };
-    // The intent makes a crash between the two writes visible and cleanable.
-    await writeJson(this.storage, intentKey(id), { id, at }, { summary: { id, at, name: record.name } });
+    // Whoever holds the bytes may use the stored copy, and nothing is written twice.
+    const known = await this.adopt(who, id, thumb, given);
+    if (known) return { media: known, duplicate: true };
+
+    const key = newKey(id);
+    await this.store.write(key, info.clean, info.contentType);
     try {
-      await this.storage.put(blobKey(id), info.clean, { contentType: info.contentType, ifMatch: null });
+      await this.db.batch([
+        this.db
+          .prepare(
+            `INSERT INTO media (id, content_key, kind, purpose, content_type, bytes, width, height, animated, name, alt, thumb, source_hash, source_bytes, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            id, key, info.kind, purpose, info.contentType, info.clean.length, info.width ?? null, info.height ?? null, Number(info.animated),
+            given.name, given.alt, thumb, given.source_hash, given.source_bytes, this.now().toISOString(),
+          ),
+        this.db.prepare('INSERT INTO media_owners (media_id, user_id) VALUES (?, ?)').bind(id, who.id),
+        this.store.keep(key),
+      ]);
     } catch (error) {
-      if (!(error instanceof PreconditionFailed)) throw error;
+      if (!violates(error, 'media.id')) throw error;
+      // The same file arrived twice at once and the other request won. Cleanup removes this copy.
+      return { media: (await this.adopt(who, id, thumb, given))!, duplicate: true };
     }
-    try {
-      await this.save(record, null);
-    } catch (error) {
-      if (!(error instanceof PreconditionFailed)) throw error;
-    }
-    await this.storage.delete(intentKey(id));
-    return { media: record, duplicate: false };
+    return { media: await this.find(who, id), duplicate: false };
+  }
+  private async adopt(who: Identity, id: string, thumb: string | null, given: Record<'purpose' | 'name' | 'alt' | 'source_hash' | 'source_bytes', unknown>) {
+    const [known] = await this.db.batch([
+      // A small cover can equal its own thumbnail, which must not point to itself.
+      this.db.prepare('UPDATE media SET trashed_at = NULL, thumb = COALESCE(thumb, NULLIF(?, id)) WHERE id = ?').bind(thumb, id),
+      // A thumbnail that someone also uploads as an image becomes one, and the library lists it.
+      this.db
+        .prepare(`UPDATE media SET purpose = ?1, name = ?2, alt = ?3, source_hash = ?4, source_bytes = ?5 WHERE id = ?6 AND purpose = 'thumbnail' AND ?1 <> 'thumbnail'`)
+        .bind(given.purpose, given.name, given.alt, given.source_hash, given.source_bytes, id),
+      this.db.prepare('INSERT OR IGNORE INTO media_owners (media_id, user_id) SELECT id, ? FROM media WHERE id = ?').bind(who.id, id),
+    ]);
+    return known.meta.changes ? this.find(who, id) : null;
   }
 
-  async records(): Promise<MediaRecord[]> {
-    return (await this.storage.list('media-meta/')).map((object) => object.summary as MediaRecord);
+  async library(who: Identity, { view: filter, page, source, purpose }: MediaFilter) {
+    const where = [
+      seesAll(who) ? '?1 IS NOT NULL' : VISIBLE,
+      filter === 'trash' ? 'm.trashed_at IS NOT NULL' : 'm.trashed_at IS NULL',
+      // Thumbnails belong to their cover; listing them separately would only add noise.
+      "m.purpose <> 'thumbnail'",
+      ...(filter === 'images' ? ["m.kind = 'image'"] : []),
+      ...(filter === 'unused' ? [`NOT ${USED}`] : []),
+      ...(source ? ['m.source_hash = ?4 AND m.purpose = ?5'] : []),
+    ];
+    const { results } = await this.db
+      .prepare(`SELECT m.*, ${USED} AS used FROM media m WHERE ${where.join(' AND ')} ORDER BY m.created_at DESC, m.id LIMIT ?2 OFFSET ?3`)
+      .bind(who.id, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE, ...(source ? [source, purpose ?? ''] : []))
+      .all<Row & { used: number }>();
+    return paged(results.map((row) => ({ ...view(row), used: row.used === 1 })), PAGE_SIZE);
   }
-
-  async library(articles: ArticleSummary[]) {
-    const [records, intents] = await Promise.all([this.records(), this.storage.list('uploads/')]);
-    const used = this.used(articles, records);
+  async usage(): Promise<MediaUsage> {
+    const { results } = await this.db
+      .prepare('SELECT kind, COUNT(*) AS files, SUM(bytes) AS bytes, SUM(source_bytes) AS sourceBytes FROM media GROUP BY kind')
+      .all<{ kind: MediaKind; files: number; bytes: number; sourceBytes: number }>();
     const usage: MediaUsage = { files: 0, bytes: 0, sourceBytes: 0, byKind: {} };
-    for (const item of records) {
-      usage.files++;
-      usage.bytes += item.bytes;
-      usage.sourceBytes += item.sourceBytes;
-      const kind = (usage.byKind[item.kind] ??= { files: 0, bytes: 0 });
-      kind.files++;
-      kind.bytes += item.bytes;
+    for (const { kind, files, bytes, sourceBytes } of results) {
+      usage.files += files;
+      usage.bytes += bytes;
+      usage.sourceBytes += sourceBytes;
+      usage.byKind[kind] = { files, bytes };
     }
-    return {
-      items: records
-        .map((item) => ({ ...item, used: used.has(item.id) }))
-        .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)),
-      usage,
-      incomplete: intents.map((object) => object.summary as { id: string; at: string; name: string }),
-    };
-  }
-  /** A thumbnail counts as used while its cover is. */
-  private used(articles: ArticleSummary[], records: MediaRecord[]) {
-    const used = new Set(articles.flatMap((article) => article.media));
-    for (const item of records) if (item.thumb && used.has(item.id)) used.add(item.thumb);
-    return used;
+    return usage;
   }
 
-  async rename(id: string, alt: unknown) {
+  async rename(who: Identity, id: string, alt: unknown) {
     if (typeof alt !== 'string') throw new ApiError(422, 'media.alt');
-    const { value, etag } = await this.record(id);
-    const record = { ...value, alt: alt.trim().slice(0, 300) };
-    await this.save(record, etag);
-    return record;
+    await this.find(who, id);
+    await this.db.prepare('UPDATE media SET alt = ? WHERE id = ?').bind(alt.trim().slice(0, 300), id).run();
+    return this.find(who, id);
   }
 
   /** First step of removal: hides the file and starts the grace period. */
-  async trash(id: string, articles: ArticleSummary[]) {
-    const { value, etag } = await this.record(id);
-    if (this.used(articles, await this.records()).has(id)) throw new ApiError(409, 'media.in_use');
-    const record = { ...value, trashedAt: this.now().toISOString() };
-    await this.save(record, etag);
-    return record;
+  async trash(who: Identity, id: string) {
+    await this.find(who, id);
+    const at = this.now().toISOString();
+    const { meta } = await this.db.prepare(`UPDATE media AS m SET trashed_at = ? WHERE id = ? AND NOT ${USED}`).bind(at, id).run();
+    if (!meta.changes) throw new ApiError(409, 'media.in_use');
+    await audit(this.db, at, who.id, 'media.trash', 'media', id).run();
+    return this.find(who, id);
   }
-  async untrash(id: string) {
-    const { value, etag } = await this.record(id);
-    const record = { ...value, trashedAt: null };
-    await this.save(record, etag);
-    return record;
+  async untrash(who: Identity, id: string) {
+    await this.find(who, id);
+    await this.db.prepare('UPDATE media SET trashed_at = NULL WHERE id = ?').bind(id).run();
+    return this.find(who, id);
   }
-  /** Second step: rechecks references, including old revisions, right before deleting. */
-  async remove(id: string, articles: ArticleSummary[], includeHistory: boolean) {
-    const { value } = await this.record(id);
-    if (!value.trashedAt || this.now().getTime() - Date.parse(value.trashedAt) < TRASH_GRACE_MS)
-      throw new ApiError(409, 'media.grace_period');
-    if (this.used(articles, await this.records()).has(id)) throw new ApiError(409, 'media.in_use');
-    if (!includeHistory)
-      for (const { id: articleId } of articles) {
-        const article = await readJson<ArticleRecord>(this.storage, `articles/${articleId}.json`);
-        if (article?.value.mediaHistory.includes(id)) throw new ApiError(409, 'media.in_history', { detail: articleId });
-      }
-    await this.storage.delete(blobKey(id));
-    await this.storage.delete(metaKey(id));
-  }
-  async discardUpload(id: string) {
-    const intent = await readJson<{ at: string }>(this.storage, intentKey(this.key(id)));
-    if (!intent) throw new ApiError(404, 'media.not_found');
-    if (this.now().getTime() - Date.parse(intent.value.at) < STALE_UPLOAD_MS) throw new ApiError(409, 'media.upload_active');
-    if (!(await this.storage.head(metaKey(id)))) await this.storage.delete(blobKey(id));
-    await this.storage.delete(intentKey(id));
+  /** Second step: rechecks references, including old revisions, in the statement that deletes. */
+  async remove(who: Identity, id: string, includeHistory: boolean) {
+    const { trashedAt, thumb } = await this.find(who, id);
+    if (!trashedAt || this.now().getTime() - Date.parse(trashedAt) < TRASH_GRACE_MS) throw new ApiError(409, 'media.grace_period');
+    if (!includeHistory) {
+      const old = await this.db
+        .prepare('SELECT r.post_id AS post FROM revision_media rm JOIN post_revisions r ON r.id = rm.revision_id WHERE rm.media_id = ? LIMIT 1')
+        .bind(id)
+        .first<{ post: string }>();
+      if (old) throw new ApiError(409, 'media.in_history', { detail: old.post });
+    }
+    const at = this.now().toISOString();
+    try {
+      await this.db.batch([
+        audit(this.db, at, who.id, 'media.delete', 'media', { sql: `(SELECT m.id FROM media m WHERE m.id = ? AND m.trashed_at IS NOT NULL AND NOT ${USED})`, values: [id] }),
+        this.db.prepare('UPDATE media SET thumb = NULL WHERE thumb = ?').bind(id),
+        this.db.prepare('INSERT OR REPLACE INTO loose_objects (key, created_at) SELECT content_key, ? FROM media WHERE id = ?').bind(at, id),
+        this.db.prepare('DELETE FROM media WHERE id = ?').bind(id),
+        // Its thumbnail goes too, unless another cover or an article uses it.
+        ...(thumb
+          ? [
+              this.db.prepare(`INSERT OR REPLACE INTO loose_objects (key, created_at) SELECT content_key, ?2 FROM media WHERE ${SPARE_THUMB}`).bind(thumb, at),
+              this.db.prepare(`DELETE FROM media WHERE ${SPARE_THUMB}`).bind(thumb),
+            ]
+          : []),
+      ]);
+    } catch (error) {
+      if (violates(error, 'audit_logs.target_id')) throw new ApiError(409, 'media.in_use');
+      throw error;
+    }
   }
 
-  /** Build-time facts about each file an article uses, with thumbnails included. */
-  async manifests(ids: string[]): Promise<MediaManifest[]> {
-    const wanted = new Map<string, MediaRecord>();
-    for (const id of ids) {
-      const { value } = await this.record(id);
-      wanted.set(id, value);
-      if (value.thumb && !wanted.has(value.thumb)) wanted.set(value.thumb, (await this.record(value.thumb)).value);
-    }
-    return [...wanted.values()].map(({ id, contentType, bytes, width, height, thumb, name, kind }) => ({
+  /** Build-time facts about each file the revisions use, with thumbnails included. */
+  async manifests(revisions: string[]): Promise<MediaManifest[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT * FROM media WHERE id IN (SELECT media_id FROM revision_media WHERE revision_id IN (SELECT value FROM json_each(?1)))
+           OR id IN (SELECT c.thumb FROM media c JOIN revision_media rm ON rm.media_id = c.id WHERE rm.revision_id IN (SELECT value FROM json_each(?1)))
+         ORDER BY id`,
+      )
+      .bind(JSON.stringify(revisions))
+      .all<Row>();
+    return results.map(view).map(({ id, contentType, bytes, width, height, thumb, name, kind }) => ({
       id, contentType, bytes, width, height, thumb,
       ...(kind === 'document' || kind === 'caption' ? { name } : {}),
     }));
   }
-  async setPublic(ids: string[], value: boolean) {
-    for (const id of ids) {
-      const found = await this.record(id);
-      if (found.value.public !== value) await this.save({ ...found.value, public: value }, found.etag);
-    }
+  /** Opens every file of a publication, moments before its pages go live. */
+  expose(publication: string): Statement {
+    const revisions = "SELECT revision_id FROM publication_items WHERE publication_id = ?1 AND action = 'publish'";
+    return this.db
+      .prepare(
+        `UPDATE media SET public = 1 WHERE id IN (SELECT media_id FROM revision_media WHERE revision_id IN (${revisions}))
+           OR id IN (SELECT c.thumb FROM media c JOIN revision_media rm ON rm.media_id = c.id WHERE rm.revision_id IN (${revisions}))`,
+      )
+      .bind(publication);
+  }
+  /** Closes every file that no public article uses. */
+  hideUnused(): Statement {
+    return this.db.prepare(`UPDATE media AS m SET public = 0 WHERE m.public = 1 AND NOT ${LIVE}`);
   }
 
   /**
-   * Serves one file. Public delivery checks the record, never the key prefix, so a
-   * draft's file stays unreachable even to someone who knows its hash.
+   * Serves one file. Public delivery asks the database, never the key, so a draft's
+   * file stays unreachable even to someone who knows its hash.
    */
-  async serve(request: Request, id: string, access: 'public' | 'admin'): Promise<Response> {
-    if (!mediaIdPattern.test(id)) return notFound();
-    const found = await readJson<MediaRecord>(this.storage, metaKey(id));
-    if (!found || (access === 'public' && !found.value.public)) return notFound();
-    const media = found.value;
+  async serve(request: Request, id: string, who: Identity | null): Promise<Response> {
+    const row = await this.row(who, id).catch((error) => {
+      if (error instanceof ApiError) return null;
+      throw error;
+    });
+    if (!row) return notFound();
+    const media = view(row);
     const headers = new Headers({
       'content-type': media.contentType,
-      'cache-control': access === 'public' ? 'public, max-age=31536000, s-maxage=300, immutable' : 'private, max-age=600',
+      'cache-control': who ? 'private, max-age=600' : 'public, max-age=31536000, s-maxage=300, immutable',
       etag: `"${media.id}"`,
       'x-content-type-options': 'nosniff',
       'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
@@ -252,20 +306,19 @@ export class MediaService {
     });
     if (media.kind === 'document' || media.kind === 'caption')
       headers.set('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(media.name)}`);
-    if (access === 'public' && request.headers.get('if-none-match') === headers.get('etag'))
-      return new Response(null, { status: 304, headers });
+    if (!who && request.headers.get('if-none-match') === headers.get('etag')) return new Response(null, { status: 304, headers });
     const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get('range') ?? '');
     if (range) {
       const offset = Number(range[1]);
       const end = Math.min(range[2] ? Number(range[2]) : media.bytes - 1, media.bytes - 1);
       if (offset > end) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${media.bytes}` } });
-      const part = await this.storage.get(blobKey(id), { offset, length: end - offset + 1 });
+      const part = await this.store.read(row.content_key, { offset, length: end - offset + 1 });
       if (!part) return notFound();
       headers.set('content-range', `bytes ${offset}-${end}/${media.bytes}`);
-      return new Response(part.body as BodyInit, { status: 206, headers });
+      return new Response(part as BodyInit, { status: 206, headers });
     }
-    const object = await this.storage.get(blobKey(id));
-    return object ? new Response(object.body as BodyInit, { headers }) : notFound();
+    const bytes = await this.store.read(row.content_key);
+    return bytes ? new Response(bytes as BodyInit, { headers }) : notFound();
   }
 }
 const notFound = () => new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });

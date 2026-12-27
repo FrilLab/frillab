@@ -4,173 +4,285 @@ import {
   type Document,
   DocumentError,
   type Issue,
+  migrate,
   normalizeBody,
   parseDocument,
+  serializeDocument,
 } from '../../news/document';
-import { next, type Transition } from '../../news/lifecycle';
+import { next } from '../../news/lifecycle';
 import { inspectMarkdown } from '../../news/markdown';
 import { type Article, MAX_BODY_CHARS, type Status } from '../../news/schema';
-import { hasErrors, referencedMedia, validateDocument } from '../../news/validate';
-import type { Identity } from './auth';
+import { hasErrors, type Neighbour, normalizeTitle, referencedMedia, validateDocument } from '../../news/validate';
+import { audit, type Database, paged, postAt, type Statement, violates } from './db';
 import { ApiError } from './errors';
 import type { LinkChecker } from './links';
-import { PreconditionFailed, readJson, type StorageAdapter, writeJson } from './storage';
+import type { ObjectStore } from './storage';
+import { type Action, actionsFor, canRead, demand, type Identity } from './users';
 
-export type Published = {
-  contentHash: string;
-  path: string;
-  slug: string;
-  publishedAt: string;
-  updatedAt: string;
-  media: string[];
-};
-export type ArticleRecord = {
+export type Stored = {
   article: Article;
   body: string;
   contentHash: string;
-  /** Number of the newest revision, and when it was taken. */
+  /** Names the exact state that was read. Every write must send it back. */
+  etag: string;
   revision: number;
-  revisionAt: string;
   savedAt: string;
-  savedBy: string;
-  approval: { by: string; at: string; contentHash: string } | null;
-  published: Published | null;
-  /** Every media ID any revision ever used. Restoring one must keep working. */
-  mediaHistory: string[];
+  author: string;
+  /** What the signed-in person may do right now. */
+  actions: Action[];
+  published: { slug: string; contentHash: string } | null;
   validation: { at: string; issues: Issue[] } | null;
+  reviewNote: string | null;
   lastError: string | null;
+  translations: { id: string; locale: Article['locale'] }[];
 };
-export type Stored = ArticleRecord & { etag: string };
-/** Kept in object metadata, so the dashboard lists without reading a single body. */
-export type ArticleSummary = Pick<
-  Article,
-  'id' | 'slug' | 'title' | 'category' | 'locale' | 'translationKey' | 'status' | 'aliases'
-> & {
+export type ArticleSummary = Pick<Article, 'id' | 'slug' | 'title' | 'category' | 'locale' | 'status'> & {
+  topic: Article['topic'] | null;
   savedAt: string;
+  author: string;
   live: boolean;
   failed: boolean;
-  /** Current and published media. */
-  media: string[];
-  origin: string | null;
 };
-export type Revision = {
-  revision: number;
-  at: string;
-  by: string;
-  reason: 'autosave' | 'save' | 'import' | 'restore' | 'submit';
-  article: Article;
-  body: string;
-};
-export type AuditEvent = { at: string; by: string; action: string; detail?: string };
+export type ArticleFilter = { status?: string; category?: string; topic?: string; query?: string; page: number };
+export type Reason = 'autosave' | 'save' | 'import' | 'restore' | 'conflict';
+export type RevisionInfo = { id: string; revision: number; at: string; by: string; reason: Reason; title: string };
+export type Revision = Document & { id: string };
+export type AuditEvent = { at: string; by: string; action: string; detail: string | null };
 
-/** Autosaves overwrite the draft; history keeps at most one of them per interval. */
+export type PostRow = {
+  id: string;
+  version: number;
+  status: Status;
+  author_id: string;
+  author: string;
+  slug: string;
+  language: Article['locale'];
+  current_revision_id: string;
+  published_revision_id: string | null;
+  published_slug: string | null;
+  published_at: string | null;
+  published_hash: string | null;
+  validation: string | null;
+  review_note: string | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+  aliases: string;
+  meta: string;
+  content_key: string;
+  content_hash: string;
+  revision_number: number;
+  reason: Reason;
+  revised_by: string;
+  revised_at: string;
+};
+export type Loaded = { row: PostRow; article: Article; body: string };
+
+/** Quick autosaves replace each other, so a revision marks a pause instead of a keystroke. */
 const AUTOSAVE_REVISION_MS = 10 * 60_000;
 const MAX_MEDIA = 60;
+const PAGE_SIZE = 20;
+const contentKey = (post: string, revision: string) => `content/posts/${post}/revisions/${revision}.md`;
+export const NAME = 'COALESCE(u.email, u.identity_subject)';
 
-const recordKey = (id: string) => `articles/${id}.json`;
-const revisionPrefix = (id: string) => `revisions/${id}/`;
 export const originKey = (article: Article) =>
   article.origin ? [article.origin.tool, article.origin.artifactId, article.locale].join('|') : null;
-
-function summarize(record: ArticleRecord): ArticleSummary {
-  const { id, slug, title, category, locale, translationKey, status, aliases } = record.article;
-  const live = record.published?.slug;
-  return {
-    id, slug, title, category, locale, translationKey, status,
-    // The public address stays taken while a draft with another slug is pending.
-    aliases: live && live !== slug && !aliases.includes(live) ? [...aliases, live] : aliases,
-    savedAt: record.savedAt,
-    live: record.published !== null,
-    failed: record.lastError !== null,
-    media: [...new Set([...mediaOf(record), ...(record.published?.media ?? [])])],
-    origin: originKey(record.article),
-  };
-}
-export const mediaOf = ({ article, body }: Document) => referencedMedia(article, inspectMarkdown(body));
+const mediaOf = ({ article, body }: Document) => referencedMedia(article, inspectMarkdown(body));
+/** The part of an article a revision fixes. Workflow fields live in columns, where the server alone sets them. */
+const metaOf = (article: Article) => {
+  const { status: _s, createdAt: _c, updatedAt: _u, publishedAt: _p, aliases: _a, ...meta } = article;
+  return JSON.stringify(meta);
+};
+const articleOf = (row: PostRow) =>
+  ({
+    ...migrate(JSON.parse(row.meta)),
+    status: row.status, createdAt: row.created_at, updatedAt: row.updated_at, publishedAt: row.published_at, aliases: JSON.parse(row.aliases),
+  }) as Article;
+const targetOf = (row: PostRow) => ({ authorId: row.author_id, status: row.status, live: row.published_revision_id !== null });
 
 export class ArticleService {
   constructor(
-    private readonly storage: StorageAdapter,
+    private readonly db: Database,
+    private readonly store: ObjectStore,
     private readonly links: LinkChecker,
     private readonly now: () => Date,
   ) {}
 
-  async audit(who: Identity, action: string, article?: string, detail?: string) {
-    const at = this.now().toISOString();
-    const event: AuditEvent = { at, by: who.id, action, detail };
-    const suffix = crypto.randomUUID().slice(0, 8);
-    await writeJson(
-      this.storage,
-      `audit/${article ?? '_'}/${at.replace(/[:.]/g, '-')}-${suffix}.json`,
-      event,
-      { summary: event },
-    );
+  /** Lists from metadata alone. No text is read, however many articles there are. */
+  async list(who: Identity, { status, category, topic, query, page }: ArticleFilter) {
+    const where: string[] = [];
+    const values: unknown[] = [];
+    const add = (sql: string, ...bound: unknown[]) => (where.push(sql), values.push(...bound));
+    if (who.role === 'author') add('p.author_id = ?', who.id);
+    if (status) add('p.status = ?', status);
+    if (category) add('p.category = ?', category);
+    if (topic) add('p.topic = ?', topic);
+    const words = query?.trim().slice(0, 100);
+    if (words) add("p.title LIKE ? ESCAPE '\\'", `%${words.replace(/[\\%_]/g, '\\$&')}%`);
+    const { results } = await this.db
+      .prepare(
+        `SELECT p.id, p.slug, p.title, p.category, p.topic, p.language AS locale, p.status, p.updated_at AS savedAt, ${NAME} AS author,
+           p.published_revision_id IS NOT NULL AS live, p.last_error IS NOT NULL AS failed
+         FROM posts p JOIN users u ON u.id = p.author_id ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+         ORDER BY p.updated_at DESC, p.id LIMIT ? OFFSET ?`,
+      )
+      .bind(...values, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE)
+      .all<Omit<ArticleSummary, 'live' | 'failed'> & { live: number; failed: number }>();
+    return paged(results.map((row): ArticleSummary => ({ ...row, live: Boolean(row.live), failed: Boolean(row.failed) })), PAGE_SIZE);
+  }
+  /** Articles that can go out together with one build. */
+  async approved(): Promise<string[]> {
+    const { results } = await this.db.prepare("SELECT id FROM posts WHERE status = 'approved' ORDER BY updated_at LIMIT 50").all<{ id: string }>();
+    return results.map((row) => row.id);
   }
 
-  async list(): Promise<ArticleSummary[]> {
-    const objects = await this.storage.list('articles/');
-    return objects
-      .map((object) => object.summary as ArticleSummary)
-      .sort((a, b) => (a.savedAt < b.savedAt ? 1 : -1));
+  /** Which of these belong to the person. */
+  async own(who: Identity, ids: string[]): Promise<Set<string>> {
+    const { results } = await this.db.prepare('SELECT id FROM posts WHERE author_id = ? AND id IN (SELECT value FROM json_each(?))').bind(who.id, JSON.stringify(ids)).all<{ id: string }>();
+    return new Set(results.map((row) => row.id));
   }
 
-  async get(id: string): Promise<Stored> {
-    const found = await readJson<ArticleRecord>(this.storage, recordKey(id));
-    if (!found) throw new ApiError(404, 'article.not_found');
-    return { ...found.value, etag: found.etag };
+  private row(id: string) {
+    return this.db
+      .prepare(
+        `SELECT p.*, ${NAME} AS author, r.meta, r.content_key, r.content_hash, r.revision_number, r.reason,
+           r.created_by AS revised_by, r.created_at AS revised_at, live.content_hash AS published_hash,
+           (SELECT json_group_array(a.slug) FROM post_aliases a WHERE a.post_id = p.id AND a.slug <> p.slug) AS aliases
+         FROM posts p JOIN post_revisions r ON r.id = p.current_revision_id JOIN users u ON u.id = p.author_id
+         LEFT JOIN post_revisions live ON live.id = p.published_revision_id WHERE p.id = ?`,
+      )
+      .bind(id)
+      .first<PostRow>();
   }
-
-  /** `etag: null` means create. Every write is conditional on what the caller last read. */
-  async write(record: ArticleRecord, etag: string | null): Promise<Stored> {
-    const { etag: _etag, ...value } = record as Stored;
-    const summary = summarize(value);
-    if (summary.media.length > MAX_MEDIA) throw new ApiError(422, 'article.too_much_media');
-    try {
-      const saved = await writeJson(this.storage, recordKey(record.article.id), value, { ifMatch: etag, summary });
-      return { ...value, etag: saved.etag };
-    } catch (error) {
-      if (error instanceof PreconditionFailed) throw new ApiError(409, etag === null ? 'article.exists' : 'article.conflict');
-      throw error;
+  async load(id: string): Promise<Loaded> {
+    // A replaced autosave can vanish between the two reads. The second attempt sees its successor.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const row = await this.row(id);
+      if (!row) throw new ApiError(404, 'article.not_found');
+      const bytes = await this.store.read(row.content_key);
+      if (!bytes) continue;
+      return { row, article: articleOf(row), body: new TextDecoder().decode(bytes) };
     }
+    throw new Error(`The text of article ${id} is missing from storage`);
+  }
+  /** An article of someone else looks the same as a missing one. */
+  private async open(who: Identity, id: string): Promise<Loaded> {
+    const loaded = await this.load(id);
+    if (!canRead(who, loaded.row.author_id)) throw new ApiError(404, 'article.not_found');
+    return loaded;
+  }
+  private async expect(who: Identity, id: string, etag: string, action: Action) {
+    const loaded = await this.open(who, id);
+    demand(who, action, targetOf(loaded.row));
+    if (String(loaded.row.version) !== etag) throw new ApiError(409, 'article.conflict');
+    return loaded;
   }
 
-  private async snapshot(record: ArticleRecord, reason: Revision['reason']) {
-    const { article, body, revision, revisionAt: at, savedBy: by } = record;
-    const value: Revision = { revision, at, by, reason, article, body };
-    // The hash suffix keeps a losing concurrent save instead of overwriting it.
-    const key = revisionPrefix(article.id) + String(revision).padStart(6, '0') + '-' + record.contentHash.slice(0, 8) + '.json';
-    await writeJson(this.storage, key, value, { summary: { revision, at, by, reason, title: article.title } });
+  private async view(who: Identity, { row, article, body }: Loaded): Promise<Stored> {
+    const { results } = await this.db
+      .prepare('SELECT id, language AS locale FROM posts WHERE translation_key = ? AND id <> ?')
+      .bind(article.translationKey, row.id)
+      .all<Stored['translations'][number]>();
+    return {
+      article, body, contentHash: row.content_hash, etag: String(row.version), revision: row.revision_number,
+      savedAt: row.updated_at, author: row.author, actions: actionsFor(who, targetOf(row)),
+      published: row.published_revision_id ? { slug: row.published_slug!, contentHash: row.published_hash! } : null,
+      validation: row.validation ? JSON.parse(row.validation) : null,
+      reviewNote: row.review_note, lastError: row.last_error, translations: results,
+    };
+  }
+  async get(who: Identity, id: string) {
+    return this.view(who, await this.open(who, id));
+  }
+
+  /** The state after a write. The text is known already, so storage is not read again. */
+  private async written(who: Identity, id: string, hash: string, body: string) {
+    const row = await this.row(id);
+    return row?.content_hash === hash ? this.view(who, { row, article: articleOf(row), body }) : this.get(who, id);
   }
 
   private check(input: unknown, body: unknown): Document {
     if (typeof body !== 'string' || body.length > MAX_BODY_CHARS) throw new ApiError(422, 'body.invalid');
     try {
-      return { article: checkArticle(input, 'draft'), body: normalizeBody(body) };
+      const doc = { article: checkArticle(input, 'draft'), body: normalizeBody(body) };
+      if (mediaOf(doc).length > MAX_MEDIA) throw new ApiError(422, 'article.too_much_media');
+      return doc;
     } catch (error) {
       if (error instanceof DocumentError) throw new ApiError(422, 'article.invalid', { issues: error.issues });
       throw error;
     }
   }
 
-  async create(who: Identity, input: unknown, body: unknown, reason: Revision['reason'] = 'save') {
-    const doc = this.check(input, body);
-    const at = this.now().toISOString();
-    const article: Article = {
-      ...doc.article, status: 'draft', createdAt: at, updatedAt: at, publishedAt: null, aliases: [],
+  /** Stores the text first and returns the statements that make it a revision. */
+  private async revise(who: Identity, doc: Document, hash: string, reason: Reason, at: string, post: string | { sql: string; values: unknown[] }) {
+    const id = crypto.randomUUID();
+    const key = contentKey(doc.article.id, id);
+    await this.store.write(key, doc.body, 'text/markdown; charset=utf-8');
+    const { sql, values } = typeof post === 'string' ? { sql: '?', values: [post] } : post;
+    const statements: Statement[] = [
+      this.db
+        .prepare(
+          `INSERT INTO post_revisions (id, post_id, revision_number, reason, meta, content_key, content_hash, created_by, created_at)
+           VALUES (?, ${sql}, (SELECT COALESCE(MAX(revision_number), 0) + 1 FROM post_revisions WHERE post_id = ?), ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(id, ...values, doc.article.id, reason, metaOf(doc.article), key, hash, who.id, at),
+      this.db.prepare('INSERT INTO revision_media (media_id, revision_id) SELECT value, ? FROM json_each(?)').bind(id, JSON.stringify(mediaOf(doc))),
+      this.store.keep(key),
+    ];
+    return { id, statements };
+  }
+  private columns(article: Article) {
+    return {
+      slug: article.slug, title: article.title, title_key: normalizeTitle(article.title), description: article.description,
+      category: article.category, topic: article.topic ?? null, language: article.locale, translation_key: article.translationKey, origin_key: originKey(article),
     };
-    const record: ArticleRecord = {
-      article, body: doc.body, contentHash: await contentHash({ article, body: doc.body }),
-      revision: 1, revisionAt: at, savedAt: at, savedBy: who.id,
-      approval: null, published: null, mediaHistory: mediaOf(doc), validation: null, lastError: null,
-    };
-    const saved = await this.write(record, null);
-    await this.snapshot(record, reason);
-    await this.audit(who, reason === 'import' ? 'import' : 'create', article.id);
-    return saved;
   }
 
-  /** Registers a finished document from a tool. The result is always a draft. */
-  async import(who: Identity, markdown: string): Promise<{ saved: Stored; created: boolean }> {
+  async create(who: Identity, input: unknown, body: unknown, reason: Reason = 'save') {
+    const doc = this.check(input, body);
+    return this.insert(who, doc, reason, null);
+  }
+
+  private async insert(who: Identity, doc: Document, reason: Reason, live: { publishedAt: string; createdAt: string; aliases: string[] } | null) {
+    const at = this.now().toISOString();
+    const { article } = doc;
+    const hash = await contentHash(doc);
+    const revision = await this.revise(who, doc, hash, reason, at, article.id);
+    const columns = {
+      id: article.id, status: live ? 'published' : 'draft', author_id: who.id, ...this.columns(article),
+      current_revision_id: revision.id, created_at: live?.createdAt ?? at, updated_at: at,
+      ...(live ? { published_revision_id: revision.id, published_slug: article.slug, published_at: live.publishedAt } : {}),
+    };
+    const names = Object.keys(columns);
+    try {
+      await this.db.batch([
+        this.db.prepare(`INSERT INTO posts (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`).bind(...Object.values(columns)),
+        ...revision.statements,
+        this.db
+          .prepare('INSERT INTO post_aliases (language, slug, post_id) SELECT ?, value, ? FROM json_each(?)')
+          .bind(article.locale, article.id, JSON.stringify(live?.aliases ?? [])),
+        audit(this.db, at, who.id, reason === 'import' ? 'import' : 'create', 'post', article.id),
+      ]);
+    } catch (error) {
+      if (violates(error, 'posts.id')) {
+        // The answer to an earlier, identical request was lost. Repeating it changes nothing.
+        const existing = await this.row(article.id);
+        if (existing?.author_id === who.id && existing.content_hash === hash) return this.get(who, article.id);
+        throw new ApiError(409, 'article.exists', { detail: article.id });
+      }
+      if (violates(error, 'posts.origin_key')) throw new ApiError(409, 'article.artifact_exists', { detail: article.origin?.artifactId });
+      if (violates(error, 'posts.published_slug') || violates(error, 'post_aliases.slug')) throw new ApiError(409, 'slug.conflict');
+      throw error;
+    }
+    return this.written(who, article.id, hash, doc.body);
+  }
+
+  /**
+   * Registers a finished document. Frontmatter is input here and nothing more: it is
+   * validated, copied to the database, and the database is authoritative from then on.
+   * `live` reports what the public site serves, for articles published before the CMS existed.
+   */
+  async import(who: Identity, markdown: string, live: () => Promise<Record<string, string>>): Promise<{ saved: Stored; created: boolean }> {
     let doc: Document;
     try {
       doc = parseDocument(markdown);
@@ -178,175 +290,237 @@ export class ArticleService {
       if (error instanceof DocumentError) throw new ApiError(422, 'article.invalid', { issues: error.issues });
       throw error;
     }
-    if (doc.article.status !== 'draft') throw new ApiError(422, 'import.not_draft');
-    const existing = await readJson<ArticleRecord>(this.storage, recordKey(doc.article.id));
+    doc = { ...doc, ...this.check(doc.article, doc.body) };
+    const { article } = doc;
+    const adopt = article.status === 'published' && who.role === 'admin' && article.publishedAt !== null;
+    if (article.status !== 'draft' && !adopt) throw new ApiError(422, 'import.not_draft');
+    const hash = await contentHash(doc);
+    const existing = await this.row(article.id);
     if (existing) {
       // A retry of the same document is a success, not a second article.
-      if (await this.sameContent(existing.value, doc)) return { saved: { ...existing.value, etag: existing.etag }, created: false };
-      throw new ApiError(409, 'article.exists', { detail: doc.article.id });
+      if (existing.content_hash === hash && (existing.author_id === who.id || who.role === 'admin')) return { saved: await this.get(who, article.id), created: false };
+      throw new ApiError(409, 'article.exists', { detail: article.id });
     }
-    const key = originKey(doc.article);
-    const twin = key && (await this.list()).find((other) => other.origin === key);
-    if (twin) throw new ApiError(409, 'article.artifact_exists', { detail: twin.id });
-    return { saved: await this.create(who, doc.article, doc.body, 'import'), created: true };
-  }
-  private async sameContent(record: ArticleRecord, doc: Document) {
-    const article = { ...doc.article, createdAt: record.article.createdAt };
-    return (await contentHash({ article, body: doc.body })) === record.contentHash;
+    // “Published” is a claim. Only the live site can confirm it, and only for this exact content.
+    if (adopt && (await live())[article.id] !== hash) throw new ApiError(422, 'import.not_live');
+    const saved = await this.insert(who, doc, 'import', adopt ? { publishedAt: article.publishedAt!, createdAt: article.createdAt, aliases: article.aliases } : null);
+    return { saved, created: true };
   }
 
-  async save(
-    who: Identity,
-    id: string,
-    etag: string,
-    input: unknown,
-    body: unknown,
-    reason: Revision['reason'],
-  ): Promise<Stored> {
-    const current = await this.get(id);
-    if (current.etag !== etag) throw new ApiError(409, 'article.conflict');
+  async save(who: Identity, id: string, etag: string, input: unknown, body: unknown, reason: Reason): Promise<Stored> {
+    const current = await this.open(who, id);
+    const { row } = current;
+    demand(who, 'edit', targetOf(row));
     const doc = this.check(input, body);
     if (doc.article.id !== id) throw new ApiError(422, 'article.id_changed');
-    if (current.published && doc.article.locale !== current.article.locale) throw new ApiError(422, 'article.locale_changed');
+    if (row.published_revision_id && doc.article.locale !== row.language) throw new ApiError(422, 'article.locale_changed');
+    const hash = await contentHash(doc);
+    if (hash === row.content_hash) {
+      // Nothing to store, also when a repeated request arrives after its first answer was lost.
+      if (reason !== 'autosave' && row.reason === 'autosave') await this.settle(row).run();
+      return this.view(who, { ...current, row: { ...row, reason: 'save' } });
+    }
+    if (String(row.version) !== etag) return this.conflict(who, doc, hash);
+
     const at = this.now().toISOString();
-    const article: Article = {
-      ...doc.article,
-      // The server owns workflow fields; a client cannot set them.
-      createdAt: current.article.createdAt,
-      publishedAt: current.article.publishedAt,
-      aliases: current.article.aliases,
-      updatedAt: at,
-      status: current.article.status,
+    const replace =
+      reason === 'autosave' && row.reason === 'autosave' && row.status === 'draft' && row.revised_by === who.id &&
+      row.current_revision_id !== row.published_revision_id && Date.parse(at) - Date.parse(row.revised_at) < AUTOSAVE_REVISION_MS;
+    // A series of autosaves keeps the time it began, so a long session still leaves regular revisions.
+    const revision = await this.revise(who, doc, hash, reason, replace ? row.revised_at : at, postAt(id, row.version));
+    const columns = {
+      ...this.columns(doc.article), status: next(row.status, 'edit')!, current_revision_id: revision.id, updated_at: at,
+      validation: null, last_error: null, version: row.version + 1,
+      ...(row.status === 'draft' ? {} : { review_note: null }),
     };
-    const hash = await contentHash({ article, body: doc.body });
-    const changed = hash !== current.contentHash;
-    if (!changed && (reason === 'autosave' || current.revisionAt === current.savedAt)) return current;
-    if (changed) article.status = this.move(current.article.status, 'edit');
-    const due =
-      reason !== 'autosave' || Date.parse(at) - Date.parse(current.revisionAt) >= AUTOSAVE_REVISION_MS;
-    const record: ArticleRecord = {
-      ...current,
-      article, body: doc.body, contentHash: hash,
-      savedAt: at, savedBy: who.id,
-      revision: current.revision + (due ? 1 : 0),
-      revisionAt: due ? at : current.revisionAt,
-      approval: changed ? null : current.approval,
-      validation: changed ? null : current.validation,
-      lastError: changed ? null : current.lastError,
-      mediaHistory: [...new Set([...current.mediaHistory, ...mediaOf(doc)])],
-    };
-    if (due) await this.snapshot(record, reason);
-    return this.write(record, etag);
+    try {
+      await this.db.batch([
+        ...(replace
+          ? [this.db.prepare('DELETE FROM post_revisions WHERE id = ?').bind(row.current_revision_id), this.store.loose(row.content_key)]
+          : []),
+        // First statement that depends on the version: a stale save undoes the whole batch.
+        ...revision.statements,
+        this.db.prepare(`UPDATE posts SET ${Object.keys(columns).map((name) => name + ' = ?').join(', ')} WHERE id = ?`).bind(...Object.values(columns), id),
+        ...(reason === 'restore' ? [audit(this.db, at, who.id, 'restore', 'post', id)] : []),
+      ]);
+    } catch (error) {
+      if (violates(error, 'post_revisions.post_id')) return this.conflict(who, doc, hash);
+      if (violates(error, 'posts.origin_key')) throw new ApiError(409, 'article.artifact_exists');
+      throw error;
+    }
+    return this.written(who, id, hash, doc.body);
   }
 
-  private move(status: Status, action: Transition): Status {
-    const to = next(status, action);
-    if (!to) throw new ApiError(409, 'article.wrong_state', { detail: `${action} from ${status}` });
-    return to;
+  /** Refuses a stale save, but files its text in the history first, so neither version is lost. */
+  private async conflict(who: Identity, doc: Document, hash: string): Promise<Stored> {
+    const { id } = doc.article;
+    const row = await this.row(id);
+    if (row?.content_hash === hash) return this.get(who, id);
+    const known = await this.db.prepare('SELECT 1 AS known FROM post_revisions WHERE post_id = ? AND content_hash = ?').bind(id, hash).first();
+    if (row && !known) {
+      const { statements } = await this.revise(who, doc, hash, 'conflict', this.now().toISOString(), id);
+      await this.db.batch(statements);
+    }
+    throw new ApiError(409, 'article.conflict');
+  }
+
+  /** Stops later autosaves from replacing the current revision. */
+  private settle(row: PostRow) {
+    return this.db.prepare("UPDATE post_revisions SET reason = 'save' WHERE id = ? AND reason = 'autosave'").bind(row.current_revision_id);
   }
 
   async validate(doc: Document, options: { links: boolean }): Promise<Issue[]> {
-    const [articles, media] = await Promise.all([this.list(), this.storage.list('media-meta/')]);
-    const known = new Map(
-      media
-        .map((object) => object.summary as { id: string; contentType: string; trashedAt: string | null })
-        .filter((item) => !item.trashedAt)
-        .map((item) => [item.id, item]),
-    );
-    const issues = validateDocument(doc, {
-      now: this.now(), others: articles, media: (id) => known.get(id),
-    });
+    const { article } = doc;
+    const [neighbours, media] = await Promise.all([this.neighbours(article), this.known(mediaOf(doc))]);
+    const issues = validateDocument(doc, { now: this.now(), others: neighbours, media: (id) => media.get(id) });
     if (options.links) {
-      const urls = new Set([...doc.article.sources.map((s) => s.url), ...inspectMarkdown(doc.body).links]);
+      const urls = new Set([...article.sources.map((s) => s.url), ...inspectMarkdown(doc.body).links]);
       issues.push(...(await this.links.check([...urls])));
     }
     return issues;
   }
+  /** Only the articles that could clash, each found through an index. */
+  private async neighbours({ id, locale, slug, translationKey, title }: Article): Promise<Neighbour[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT p.id, p.slug, p.language AS locale, p.translation_key AS translationKey, p.category, p.topic, p.title, p.published_slug AS publicSlug,
+           (SELECT json_group_array(a.slug) FROM post_aliases a WHERE a.post_id = p.id) AS aliases
+         FROM posts p WHERE p.id <> ?1 AND p.id IN (
+           SELECT id FROM posts WHERE language = ?2 AND slug = ?3
+           UNION SELECT id FROM posts WHERE language = ?2 AND published_slug = ?3
+           UNION SELECT post_id FROM post_aliases WHERE language = ?2 AND slug = ?3
+           UNION SELECT id FROM posts WHERE translation_key = ?4
+           UNION SELECT id FROM posts WHERE language = ?2 AND title_key = ?5)`,
+      )
+      .bind(id, locale, slug, translationKey, normalizeTitle(title))
+      .all<Omit<Neighbour, 'aliases' | 'topic'> & { topic: Article['topic'] | null; aliases: string; publicSlug: string | null }>();
+    // A public address stays taken while a draft with another slug is pending.
+    return results.map(({ aliases, publicSlug, topic, ...row }) => ({ ...row, topic: topic ?? undefined, aliases: [...(JSON.parse(aliases) as string[]), ...(publicSlug ? [publicSlug] : [])] }));
+  }
+  private async known(ids: string[]) {
+    const { results } = await this.db
+      .prepare('SELECT id, content_type AS contentType FROM media WHERE trashed_at IS NULL AND id IN (SELECT value FROM json_each(?))')
+      .bind(JSON.stringify(ids))
+      .all<{ id: string; contentType: string }>();
+    return new Map(results.map((row) => [row.id, row]));
+  }
+
+  /** Moves an article without touching its content. The audit entry doubles as the version check. */
+  private async move(who: Identity, { row, body }: Loaded, action: string, columns: Record<string, unknown>, detail?: string | null, extra: Statement[] = []) {
+    const names = Object.keys(columns);
+    try {
+      await this.db.batch([
+        audit(this.db, this.now().toISOString(), who.id, action, 'post', postAt(row.id, row.version), detail),
+        this.db.prepare(`UPDATE posts SET ${names.map((name) => name + ' = ?, ').join('')}version = version + 1 WHERE id = ?`).bind(...Object.values(columns), row.id),
+        ...extra,
+      ]);
+    } catch (error) {
+      if (violates(error, 'audit_logs.target_id')) throw new ApiError(409, 'article.conflict');
+      throw error;
+    }
+    return this.written(who, row.id, row.content_hash, body);
+  }
+
+  /** Records the result of a check that failed. The article stays a draft. */
+  private async refuse(who: Identity, { row, body }: Loaded, validation: string) {
+    await this.db.prepare('UPDATE posts SET validation = ?, version = version + 1 WHERE id = ? AND version = ?').bind(validation, row.id, row.version).run();
+    return this.written(who, row.id, row.content_hash, body);
+  }
 
   async submit(who: Identity, id: string, etag: string) {
-    const current = await this.expect(id, etag);
-    const status = this.move(current.article.status, 'submit');
+    const current = await this.expect(who, id, etag, 'submit');
     const issues = await this.validate(current, { links: true });
-    const at = this.now().toISOString();
-    const passed = !hasErrors(issues);
-    const record: ArticleRecord = {
-      ...current,
-      article: { ...current.article, status: passed ? status : 'draft' },
-      validation: { at, issues },
-      ...(passed && current.savedAt !== current.revisionAt
-        ? { revision: current.revision + 1, revisionAt: at, savedAt: at }
-        : {}),
-    };
-    if (record.revision !== current.revision) await this.snapshot(record, 'submit');
-    const saved = await this.write(record, etag);
-    if (passed) await this.audit(who, 'submit', id);
-    return saved;
+    const validation = JSON.stringify({ at: this.now().toISOString(), issues });
+    if (hasErrors(issues)) return this.refuse(who, current, validation);
+    return this.move(who, current, 'submit', { status: next(current.row.status, 'submit'), validation, review_note: null }, null, [this.settle(current.row)]);
   }
 
+  /** Approves one exact revision. Any later edit creates another revision, which this approval does not cover. */
   async approve(who: Identity, id: string, etag: string, input: { contentHash?: unknown; sourcesConfirmed?: unknown }) {
-    if (who.role !== 'admin') throw new ApiError(403, 'auth.forbidden');
-    const current = await this.expect(id, etag);
-    const status = this.move(current.article.status, 'approve');
-    if (input.contentHash !== current.contentHash) throw new ApiError(409, 'article.conflict');
-    if (current.article.sources.length && input.sourcesConfirmed !== true)
-      throw new ApiError(422, 'sources.unconfirmed');
-    const saved = await this.write(
-      {
-        ...current,
-        article: { ...current.article, status },
-        approval: { by: who.id, at: this.now().toISOString(), contentHash: current.contentHash },
-      },
-      etag,
-    );
-    await this.audit(who, 'approve', id, current.contentHash);
-    return saved;
-  }
-
-  async sendBack(who: Identity, id: string, etag: string) {
-    const current = await this.expect(id, etag);
-    const status = this.move(current.article.status, 'return');
-    const saved = await this.write({ ...current, article: { ...current.article, status }, approval: null }, etag);
-    await this.audit(who, 'return', id);
-    return saved;
-  }
-
-  private async expect(id: string, etag: string) {
-    const current = await this.get(id);
-    if (current.etag !== etag) throw new ApiError(409, 'article.conflict');
-    return current;
-  }
-
-  async history(id: string) {
-    const [revisions, events] = await Promise.all([
-      this.storage.list(revisionPrefix(id)),
-      this.storage.list(`audit/${id}/`),
+    const current = await this.expect(who, id, etag, 'approve');
+    const { row, article } = current;
+    if (input.contentHash !== row.content_hash) throw new ApiError(409, 'article.conflict');
+    let { validation } = row;
+    if (row.status === 'draft') {
+      const issues = await this.validate(current, { links: true });
+      validation = JSON.stringify({ at: this.now().toISOString(), issues });
+      if (hasErrors(issues)) return this.refuse(who, current, validation);
+    }
+    if (article.sources.length && input.sourcesConfirmed !== true) throw new ApiError(422, 'sources.unconfirmed');
+    return this.move(who, current, 'approve', { status: next(row.status, 'approve'), validation, review_note: null }, row.content_hash, [
+      this.decision(who, row, 'approved', null), this.settle(row),
     ]);
-    return {
-      revisions: revisions
-        .map((object) => ({ ...(object.summary as Omit<Revision, 'article' | 'body'> & { title: string }), key: object.key.split('/').at(-1)!.replace('.json', '') }))
-        .reverse(),
-      events: events.map((object) => object.summary as AuditEvent).reverse(),
-    };
   }
-  async revision(id: string, key: string): Promise<Revision> {
-    if (!/^\d{6}-[0-9a-f]{8}$/.test(key)) throw new ApiError(404, 'revision.not_found');
-    const found = await readJson<Revision>(this.storage, revisionPrefix(id) + key + '.json');
-    if (!found) throw new ApiError(404, 'revision.not_found');
-    return found.value;
-  }
-  async restore(who: Identity, id: string, etag: string, key: string) {
-    const { article, body } = await this.revision(id, key);
-    const saved = await this.save(who, id, etag, article, body, 'restore');
-    await this.audit(who, 'restore', id, key);
-    return saved;
+  private decision(who: Identity, row: PostRow, decision: 'approved' | 'changes_requested', note: string | null) {
+    return this.db
+      .prepare('INSERT INTO approvals (id, post_id, revision_id, decision, note, decided_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(crypto.randomUUID(), row.id, row.current_revision_id, decision, note, who.id, this.now().toISOString());
   }
 
-  /** Only drafts that never went public can disappear; everything else is archived. */
+  /** Back to draft: an author recalls their own article, a reviewer asks for changes and may say why. */
+  async sendBack(who: Identity, id: string, etag: string, input: unknown) {
+    const current = await this.expect(who, id, etag, 'return');
+    const { row } = current;
+    const note = typeof input === 'string' ? input.trim().slice(0, 1000) || null : null;
+    const review = row.author_id !== who.id && row.status !== 'archived';
+    return this.move(who, current, review ? 'changes' : 'return', { status: next(row.status, 'return'), review_note: note }, note,
+      review ? [this.decision(who, row, 'changes_requested', note)] : []);
+  }
+
+  async history(who: Identity, id: string) {
+    await this.open(who, id);
+    const [revisions, events] = await Promise.all([
+      this.db
+        .prepare(
+          `SELECT r.id, r.revision_number AS revision, r.created_at AS at, ${NAME} AS by, r.reason, json_extract(r.meta, '$.title') AS title
+           FROM post_revisions r JOIN users u ON u.id = r.created_by WHERE r.post_id = ? ORDER BY r.revision_number DESC LIMIT 200`,
+        )
+        .bind(id)
+        .all<RevisionInfo>(),
+      this.db
+        .prepare(
+          `SELECT a.created_at AS at, ${NAME} AS by, a.action, a.detail FROM audit_logs a JOIN users u ON u.id = a.actor_id
+           WHERE a.target_type = 'post' AND a.target_id = ? ORDER BY a.created_at DESC, a.rowid DESC LIMIT 200`,
+        )
+        .bind(id)
+        .all<AuditEvent>(),
+    ]);
+    return { revisions: revisions.results, events: events.results };
+  }
+  async revision(who: Identity, id: string, revision: string): Promise<Revision> {
+    const { article } = await this.open(who, id);
+    const row = await this.db
+      .prepare('SELECT meta, content_key FROM post_revisions WHERE id = ? AND post_id = ?')
+      .bind(revision, id)
+      .first<{ meta: string; content_key: string }>();
+    const bytes = row && (await this.store.read(row.content_key));
+    if (!bytes) throw new ApiError(404, 'revision.not_found');
+    return { id: revision, article: { ...article, ...migrate(JSON.parse(row.meta)) }, body: new TextDecoder().decode(bytes) };
+  }
+  async restore(who: Identity, id: string, etag: string, revision: string) {
+    const { article, body } = await this.revision(who, id, revision);
+    return this.save(who, id, etag, article, body, 'restore');
+  }
+
+  /** The article as one Markdown file. Its frontmatter is written from the database. */
+  async export(who: Identity, id: string) {
+    const { article, body } = await this.open(who, id);
+    return { name: `${article.slug}.${article.locale}.md`, markdown: serializeDocument({ article, body }) };
+  }
+
+  /** Withdrawing and deleting are separate steps: an article that is still public cannot be deleted. */
   async remove(who: Identity, id: string, etag: string) {
-    const current = await this.expect(id, etag);
-    if (current.published || current.article.status === 'publishing') throw new ApiError(409, 'article.published');
-    for (const object of await this.storage.list(revisionPrefix(id))) await this.storage.delete(object.key);
-    await this.storage.delete(recordKey(id));
-    await this.audit(who, 'delete', id);
+    const { row } = await this.expect(who, id, etag, 'delete');
+    const at = this.now().toISOString();
+    try {
+      await this.db.batch([
+        audit(this.db, at, who.id, 'delete', 'post', postAt(id, row.version)),
+        this.db.prepare('INSERT OR REPLACE INTO loose_objects (key, created_at) SELECT content_key, ? FROM post_revisions WHERE post_id = ?').bind(at, id),
+        this.db.prepare('DELETE FROM posts WHERE id = ?').bind(id),
+      ]);
+    } catch (error) {
+      if (violates(error, 'audit_logs.target_id')) throw new ApiError(409, 'article.conflict');
+      throw error;
+    }
   }
 }

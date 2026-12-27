@@ -59,6 +59,6 @@ export const copy = {
     support: '지원',
     github: 'GitHub',
     lang: 'English',
-    news: '소식',
+    news: '뉴스',
   },
 } satisfies Record<Locale, Record<string, string>>;

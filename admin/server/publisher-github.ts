@@ -1,6 +1,8 @@
 import { ApiError } from './errors';
 import { type FileChanges, parseManifest, type Publisher, type RemoteState } from './publisher';
 
+/** Reference of a job that needed no change. */
+const NOTHING = 'none';
 type Check = { name: string; status: string; conclusion: string | null };
 
 /**
@@ -54,6 +56,8 @@ export class GitHubPublisher implements Publisher {
       .map(([path, content]) => ({
         path, mode: '100644', type: 'blob', ...(content === null ? { sha: null } : { content }),
       }));
+    // Already gone from the repository, for example when a withdrawal is repeated.
+    if (!entries.length) return { ref: NOTHING, url: null };
     const tree = await this.api<{ sha: string }>('POST', '/git/trees', { base_tree: commit.tree.sha, tree: entries });
     const created = await this.api<{ sha: string }>('POST', '/git/commits', { message: title, tree: tree.sha, parents: [base.object.sha] });
     const head = 'news/' + jobId;
@@ -70,6 +74,7 @@ export class GitHubPublisher implements Publisher {
   }
 
   async poll(ref: string): Promise<RemoteState> {
+    if (ref === NOTHING) return { state: 'released' };
     const pull = await this.pull(ref);
     if (pull.merged) return { state: 'released' };
     if (pull.state === 'closed') return { state: 'failed', reason: 'closed' };
@@ -93,6 +98,7 @@ export class GitHubPublisher implements Publisher {
   }
 
   async abandon(ref: string) {
+    if (ref === NOTHING) return;
     const pull = await this.pull(ref);
     if (pull.merged || pull.state === 'closed') return;
     await this.api('PATCH', '/pulls/' + ref, { state: 'closed' });

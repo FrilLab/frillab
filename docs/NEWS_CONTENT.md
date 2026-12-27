@@ -14,6 +14,7 @@ slug: frilsub-2
 title: FrilSub 2 is available
 description: What changed, who should update, and how.
 category: news
+topic: devtools
 tags: [frilsub, release-notes]
 locale: en
 translationKey: 20261228-frilsub-2
@@ -52,8 +53,9 @@ npm install example
 | `id` | Permanent and unique, lower-case letters, digits and hyphens. Never reuse or change it |
 | `slug` | The URL. Unique per language, up to 96 characters. After publishing, a changed slug redirects from the old one |
 | `title`, `description` | Required to publish. Up to 160 and 320 characters |
-| `category` | `news`, `engineering`, `video` or `release` |
-| `tags` | Up to 8, same characters as a slug |
+| `category` | The kind of article: `news`, `engineering`, `video` or `release` |
+| `topic` | The main subject, one of the [topics](#topics). A draft may leave it out; review requires it |
+| `tags` | Details such as `nodejs` or `d1`. Up to 8, same characters as a slug. Do not repeat the topic |
 | `locale` | `en`, `ko` or `ja`: the language the text is actually written in |
 | `translationKey` | Shared by the translations of one article. At most one article per language. Lists in other languages show the original, labelled with its language |
 | `status` | Files and imports from tools must say `draft`. Only the server moves it further |
@@ -65,6 +67,18 @@ npm install example
 | `origin` | `tool`, `artifactId`, `aiAssisted`, `license`, `rights`. Required reading for the reviewer of generated content |
 
 Unknown fields are errors, so a tool cannot claim anything the schema has no place for, such as “verified”.
+
+### Topics
+
+Every article has exactly one. When several fit, choose what the reader should act on: a vulnerability in a build tool is `security`.
+
+| Topic | Covers |
+|---|---|
+| `ai` | Models, agents, and tools for building with them |
+| `security` | Vulnerabilities, patches, supply chain attacks |
+| `devtools` | Languages, runtimes, frameworks, build tools |
+| `cloud` | Infrastructure, deployment, platform services |
+| `open-source` | Licences, governance and the life of projects. Not every article about an open source product |
 
 ## Markdown
 
@@ -80,7 +94,7 @@ Headings from level 2, lists, tables, quotes, fenced code with a language, links
 
 Automation may do three things: check its session, upload media, and import drafts. It cannot list, read, change, approve or publish anything. It is off unless `AUTOMATION_ENABLED` is `true`.
 
-Authenticate with a Cloudflare Access service token (`CF-Access-Client-Id` and `CF-Access-Client-Secret`), or with `Authorization: Bearer <token>` against a local server. The limit is 60 requests per minute.
+Each tool is registered by an administrator. Authenticate with a Cloudflare Access service token (`CF-Access-Client-Id` and `CF-Access-Client-Secret`), or with `Authorization: Bearer <token>` against a local server. The limit is 240 requests per minute.
 
 **1. Upload media** that already meets the [media policy](NEWS.md#media):
 

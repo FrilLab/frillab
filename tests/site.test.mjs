@@ -78,6 +78,12 @@ test('redirect destinations are fixed HTTPS URLs on approved hosts', () => {
       assert.equal(status, '301');
       continue;
     }
+    // The feed moved once. It stays in its language too.
+    const feed = /^((?:\/(?:ko|ja))?\/news)\/rss\.xml$/.exec(path);
+    if (feed) {
+      assert.deepEqual([destination, status], [feed[1] + '/feed.xml', '301']);
+      continue;
+    }
     assert.match(path, /^\/[a-z-]+$/);
     assert.ok(!paths.has(path));
     paths.add(path);
@@ -311,6 +317,21 @@ test('only public repository destinations are published', () => {
   for (const path of ['dist/index.html', 'dist/ko.html']) {
     assert.ok(!read(path).includes('Website planned'));
     assert.ok(!read(path).includes('웹사이트 준비 중'));
+  }
+});
+
+test('published packages link to npm, and nothing else does', () => {
+  const packages = {
+    FrilAdd: 'friladd',
+    'COPC Adapter': '@frillab/copc-adapter',
+    'COPC Tiles': '@frillab/copc-tiles',
+    'COPC Tiles Validate': '@frillab/copc-tiles-validate',
+  };
+  for (const path of ['dist/index.html', 'dist/ko.html']) {
+    const html = read(path);
+    for (const [name, pkg] of Object.entries(packages))
+      assert.ok(html.includes('<a href="https://www.npmjs.com/package/' + pkg + '" aria-label="' + name + ' — npm"'), name);
+    assert.equal(linkUrls(html).filter((url) => url.hostname === 'www.npmjs.com').length, Object.keys(packages).length);
   }
 });
 

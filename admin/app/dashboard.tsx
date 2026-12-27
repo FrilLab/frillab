@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { Button } from '../../src/components/ui/button';
 import { newsCopy } from '../../src/news/copy';
-import { statuses, type Status } from '../../news/schema';
-import { api, type ArticleSummary, type PublishJob, RequestError } from './api';
-import { explain, statusNames } from './copy';
-import { formatTime, IconButton, Link, navigate, Notice, useCopy, useTitle } from './ui';
+import { categories, statuses, topics } from '../../news/schema';
+import { api, type ArticleSummary, type Page, type PublishJob, RequestError } from './api';
+import { explain, jobNames, statusNames } from './copy';
+import { formatTime, IconButton, Link, navigate, Notice, Pager, useCopy, useSession, useTitle } from './ui';
 
 const POLL_MS = 5_000;
+const isRunning = (job: PublishJob) => job.state !== 'done' && job.state !== 'failed';
 
 /** Advances a running publish job while anything on screen depends on it. */
 export function useJob(job: PublishJob | null, onChange: (job: PublishJob) => void) {
@@ -14,7 +15,7 @@ export function useJob(job: PublishJob | null, onChange: (job: PublishJob) => vo
   useEffect(() => {
     latest.current = onChange;
   });
-  const id = job && (job.state === 'checking' || job.state === 'deploying') ? job.id : null;
+  const id = job && isRunning(job) ? job.id : null;
   useEffect(() => {
     if (!id) return;
     let stopped = false;
@@ -38,14 +39,17 @@ export function useJob(job: PublishJob | null, onChange: (job: PublishJob) => vo
 
 export function JobNotice({ job, onChange }: { job: PublishJob; onChange: (job: PublishJob) => void }) {
   const [t, locale] = useCopy();
+  const { role } = useSession();
   if (job.state === 'done') return null;
+  const withdrawing = job.items.some((i) => i.action === 'archive');
   return (
     <Notice tone={job.state === 'failed' ? 'error' : 'info'}>
       <span>
-        {job.items.map((i) => i.title).join(', ')} · {job.state === 'failed' ? `${t.failed}: ${explain(locale, job.error ?? 'server.error')}` : job.state === 'checking' ? t.checking : t.deploying}
+        {job.items.map((i) => i.title).join(', ')} · {job.state === 'failed' ? `${t.failed}: ${explain(locale, job.error ?? 'server.error')}` : jobNames[locale][job.state]}
+        {withdrawing && isRunning(job) && ` ${t.stillPublic}`}
       </span>
       {job.url && <a href={job.url} target="_blank" rel="noopener noreferrer">{t.pullRequest}</a>}
-      {job.state === 'checking' && <Button variant="link" size="sm" onClick={() => void api.cancelJob(job.id).then(onChange, () => {})}>{t.cancel}</Button>}
+      {job.state === 'checking' && role !== 'author' && <Button variant="link" size="sm" onClick={() => void api.cancelJob(job.id).then(onChange, () => {})}>{t.cancel}</Button>}
     </Notice>
   );
 }
@@ -53,16 +57,35 @@ export function JobNotice({ job, onChange }: { job: PublishJob; onChange: (job: 
 export function Dashboard() {
   const [t, locale] = useCopy();
   useTitle(t.articles);
-  const [articles, setArticles] = useState<ArticleSummary[] | null>(null);
+  const { role } = useSession();
+  const [list, setList] = useState<Page<ArticleSummary> | null>(null);
+  const [approved, setApproved] = useState<string[]>([]);
   const [job, setJob] = useState<PublishJob | null>(null);
   const [error, setError] = useState<RequestError | null>(null);
-  const [query, setQuery] = useState('');
-  const [status, setStatus] = useState<Status | ''>('');
-  const load = useCallback(
-    () => api.articles().then((data) => { setArticles(data.articles); setJob((old) => data.job ?? old); }, setError),
-    [],
-  );
-  useEffect(() => void load(), [load]);
+  // Kept in the address, so going back from an article returns to the same list.
+  const [filter, setFilter] = useState(() => {
+    const query = new URLSearchParams(location.search);
+    return { q: query.get('q') ?? '', status: query.get('status') ?? '', topic: query.get('topic') ?? '', category: query.get('category') ?? '', page: Number(query.get('page')) || 1 };
+  });
+  const change = (next: Partial<typeof filter>) => setFilter((old) => ({ ...old, page: 1, ...next }));
+  const query = useDeferredValue(filter);
+  const latest = useRef(0);
+  const load = useCallback(() => {
+    // Answers can arrive out of order while someone types. Only the newest counts.
+    const turn = ++latest.current;
+    return api.articles(query).then((data) => {
+      if (turn !== latest.current) return;
+      setList(data);
+      setApproved(data.approved);
+      setJob((old) => data.job ?? old);
+    }, (e: RequestError) => turn === latest.current && setError(e));
+  }, [query]);
+  useEffect(() => {
+    const search = new URLSearchParams(Object.entries(query).flatMap(([k, v]) => (v && v !== 1 ? [[k, String(v)]] : [])));
+    history.replaceState(null, '', location.pathname + (search.size ? '?' + search : ''));
+    const timer = setTimeout(() => void load(), 200);
+    return () => clearTimeout(timer);
+  }, [load, query]);
   const update = (next: PublishJob) => {
     setJob(next);
     if (next.state === 'done' || next.state === 'failed') void load();
@@ -78,15 +101,10 @@ export function Dashboard() {
       setError(e as RequestError);
     }
   };
-  const approved = articles?.filter((a) => a.status === 'approved') ?? [];
   const publish = () => {
     setError(null);
-    api.publish(approved.map((a) => a.id), 'publish', crypto.randomUUID()).then((next) => { setJob(next); void load(); }, setError);
+    api.publish(approved, 'publish', crypto.randomUUID()).then((next) => { setJob(next); void load(); }, setError);
   };
-  const words = query.trim().toLowerCase();
-  const shown = articles?.filter(
-    (a) => (!status || a.status === status) && (!words || [a.title, a.slug].some((v) => v.toLowerCase().includes(words))),
-  );
   return (
     <>
       <div className="page-head">
@@ -99,15 +117,23 @@ export function Dashboard() {
               <input type="file" accept=".md,text/markdown" className="sr-only" onChange={(e) => { void importFile(e.target.files?.[0]); e.target.value = ''; }} />
             </label>
           </Button>
-          {approved.length > 0 && !(job && ['checking', 'deploying'].includes(job.state)) && (
+          {approved.length > 0 && !(job && isRunning(job)) && (
             <Button variant="outline" onClick={publish}>{t.publishAll} ({approved.length})</Button>
           )}
           <Button asChild><Link href="/admin/news/new">{t.create}</Link></Button>
         </div>
       </div>
       <div className="toolbar">
-        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t.search} placeholder={t.search} />
-        <select value={status} onChange={(e) => setStatus(e.target.value as Status | '')} aria-label={t.allStates}>
+        <input type="search" value={filter.q} onChange={(e) => change({ q: e.target.value })} aria-label={t.search} placeholder={t.search} />
+        <select value={filter.topic} onChange={(e) => change({ topic: e.target.value })} aria-label={newsCopy[locale].topic}>
+          <option value="">{t.allTopics}</option>
+          {topics.map((c) => <option key={c} value={c}>{newsCopy[locale].topics[c]}</option>)}
+        </select>
+        <select value={filter.category} onChange={(e) => change({ category: e.target.value })} aria-label={t.category}>
+          <option value="">{t.allCategories}</option>
+          {categories.map((c) => <option key={c} value={c}>{newsCopy[locale].categories[c]}</option>)}
+        </select>
+        <select value={filter.status} onChange={(e) => change({ status: e.target.value })} aria-label={t.allStates}>
           <option value="">{t.allStates}</option>
           {statuses.map((s) => <option key={s} value={s}>{statusNames[locale][s]}</option>)}
         </select>
@@ -119,21 +145,23 @@ export function Dashboard() {
         </Notice>
       )}
       {job && <JobNotice job={job} onChange={update} />}
-      {!shown ? !error && <p className="quiet">{t.loading}</p> : shown.length ? (
+      {!list ? !error && <p className="quiet">{t.loading}</p> : list.items.length ? (
         <ul className="article-list">
-          {shown.map((a) => (
+          {list.items.map((a) => (
             <li key={a.id}>
               <Link href={'/admin/news/' + a.id}>{a.title || t.untitled}</Link>
               <span>{a.locale.toUpperCase()}</span>
-              <span>{newsCopy[locale].categories[a.category]}</span>
+              <span>{a.topic && newsCopy[locale].topics[a.topic] + ' · '}{newsCopy[locale].categories[a.category]}</span>
               <span data-status={a.failed ? 'failed' : a.status}>
                 {statusNames[locale][a.status]}{a.live && a.status !== 'published' && ` · ${t.live}`}{a.failed && ` · ${t.failed}`}
               </span>
+              {role !== 'author' && <span className="article-author">{a.author}</span>}
               <time dateTime={a.savedAt}>{formatTime(a.savedAt, locale)}</time>
             </li>
           ))}
         </ul>
-      ) : <p className="empty">{t.none}</p>}
+      ) : <p className="empty">{filter.q || filter.status || filter.topic || filter.category ? t.noMatches : t.none}</p>}
+      {list && <Pager page={filter.page} more={list.more} onPage={(page) => change({ page })} />}
     </>
   );
 }

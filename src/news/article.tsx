@@ -29,6 +29,7 @@ export function ArticleView({
     <article className="article" lang={article.locale}>
       <header className="article-head">
         <p className="article-meta">
+          {article.topic && <a href={`${newsHome(article.locale)}/topic/${article.topic}`}>{t.topics[article.topic]}</a>}
           <a href={`${newsHome(article.locale)}/category/${article.category}`}>{t.categories[article.category]}</a>
           {published && <time dateTime={published}>{formatDate(published, article.locale)}</time>}
           {updated && (
@@ -36,6 +37,7 @@ export function ArticleView({
               {t.updated} <time dateTime={article.updatedAt}>{formatDate(article.updatedAt, article.locale)}</time>
             </span>
           )}
+          <span>{article.author}</span>
         </p>
         <h1>{article.title}</h1>
         <p className="article-lead">{article.description}</p>
@@ -138,6 +140,7 @@ export type Row = {
   title: string;
   description: string;
   category: Article['category'];
+  topic?: Article['topic'];
   date: string;
   tags: string[];
   thumb: string | null;
@@ -150,6 +153,7 @@ export function NewsRow({ row, locale }: { row: Row; locale: NewsLocale }) {
     <li className="news-row">
       <div className="min-w-0">
         <p className="article-meta">
+          {row.topic && <span data-field="topic">{newsCopy[locale].topics[row.topic]}</span>}
           <span data-field="category">{newsCopy[locale].categories[row.category]}</span>
           <time data-field="date" dateTime={row.date}>{row.date && formatDate(row.date, locale)}</time>
           {row.language && <span data-field="language" lang={row.language}>{newsCopy[row.language].language}</span>}

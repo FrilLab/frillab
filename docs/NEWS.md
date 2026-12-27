@@ -1,34 +1,56 @@
 # News operations
 
-Write, review and publish at `/admin/news`; readers get static pages at `/news`, `/ko/news` and `/ja/news`. The format is described in [News content format](NEWS_CONTENT.md), the production setup in [News on Cloudflare](NEWS_CLOUDFLARE.md).
+Write, review and publish in the admin; readers get static pages at `/news`, `/ko/news` and `/ja/news`. The format is described in [News content format](NEWS_CONTENT.md), the production setup in [News on Cloudflare](NEWS_CLOUDFLARE.md).
 
 > The production setup has not been done yet. Everything below works locally today.
 
 ## How it fits together
 
 ```
-Editor ─► admin Worker ─► R2 (drafts, history, media)
-                │ approve, publish
-                ▼
-      pull request with Markdown ─► required checks ─► merge ─► static build ─► /news
+Browser ─► Cloudflare Access ─► admin Worker ─► D1  articles, revisions, people, approvals, publications, log
+                                     │        └► R2  text of each revision, media
+                                     │ publish an approved revision
+                                     ▼
+           pull request with Markdown ─► required checks ─► merge ─► static build ─► /news
 ```
 
-The public site has no server code and never reads R2 for text. Drafts exist only in private storage. If the admin Worker is down, published pages stay up; only their images depend on it.
+The public site has no server code and reads neither D1 nor R2. If the admin is down, published pages stay up; only their images depend on it.
+
+- **D1 is authoritative** for everything except the text. Frontmatter exists only in imports, exports and the published files, where the server writes it.
+- **Every revision is one immutable R2 object.** An object is written first and the D1 row after it. If either fails, the previous version stays, and the unused object is removed after an hour.
+- **Writers name the version they read.** A stale save is refused and its text is filed in the history.
 
 | Folder | Content |
 |---|---|
 | `news/` | Schema, Markdown, validation, lifecycle and media rules shared by everything else |
-| `src/news/`, `scripts/build-news.tsx` | Public pages and their build |
+| `src/news/`, `scripts/build-news.tsx` | Public pages, feeds, sitemap and their build |
 | `admin/app/`, `admin/server/` | Editor, and the API with its storage and publishing adapters |
+| `admin/migrations/` | D1 schema |
 | `content/` | Published articles, media manifests, JSON Schemas |
 
 ## Local use
 
 ```sh
 npm run admin      # http://localhost:8788/admin/news, prints the access key
+npm run dev        # the public site with News, from content/
 ```
 
-Data stays in `.local/`, which Git ignores. “Publish” builds the real site and serves it from the same address, so the whole flow can be tried without an account. Delete `.local/` to start over.
+This runs Cloudflare's own local D1 and R2 with the same migrations as production, and loads the articles in `content/`. Sign in with the printed key as administrator, editor or author. “Publish” builds the real site, feeds and sitemap and serves them from the same address, so the whole flow can be tried without an account. Data stays in `.local/`, which Git ignores; delete it to start over.
+
+The test sign-in is not part of the production Worker, which also refuses to run when one of its settings is present. Not covered locally: Cloudflare Access itself, GitHub, and the real deployment.
+
+## People
+
+| | Author | Editor | Admin |
+|---|---|---|---|
+| Write, submit and delete own drafts | ✓ | ✓ | ✓ |
+| See articles of others | | ✓ | ✓ |
+| Change articles of others | | | ✓ |
+| Approve, request changes | | others' articles in review | ✓ |
+| Publish approved articles | | ✓ | ✓ |
+| Withdraw, delete media, manage people | | | ✓ |
+
+An administrator adds people by email under *People*. The first sign-in ties the account to that person's Access identity. Deactivation works from the next request. Nobody can change their own role, so an administrator always remains. Everyone also needs to be allowed in Cloudflare Access.
 
 ## Writing
 
@@ -37,23 +59,34 @@ Data stays in `.local/`, which Git ignores. “Publish” builds the real site a
 - If someone saved the same article elsewhere, choose one version. The other stays in the history.
 - Every manual save is a revision; autosave adds one at most every ten minutes. Restoring adds a new revision and removes nothing.
 - “+ 한국어” under Details starts a linked translation with empty text.
+- *Import Markdown* in the list reads a file with frontmatter as a draft; *Export Markdown* writes one.
 
 ## Publishing
 
 | State | Next |
 |---|---|
-| Draft | *Request review* validates schema, links, media, sources, duplicates, translations and licence. Errors keep it a draft |
-| In review | Open each source and confirm it, then *Approve* |
+| Draft | *Request review* validates schema, links, media, sources, duplicates, translations and licence. Errors keep it a draft. An administrator can *Publish* directly, with the same checks |
+| In review | Open each source and confirm it, then *Approve*, or *Request changes* with a reason |
 | Approved | *Publish*, or *Publish approved* in the list to release several with one build |
 | Publishing | Locked until the site reports the exact approved text |
 | Published | Editing starts a new draft; the public version stays until the next publish |
-| Withdrawn | The page returns 404, and media used nowhere else becomes private. *Back to draft* starts over |
+| Withdrawn | The text is kept. *Back to draft* starts over; only now can it be deleted |
 
-Approval covers one exact text. Any edit removes it.
+Approval covers one exact revision. Any edit removes it.
 
-Publishing opens a pull request, waits for the required checks, merges, and then compares `/news/manifest.json` with the approved content. If a check fails, the pull request is closed, the live site is unchanged and the article returns to Approved with the reason. Progress moves only while an admin page is open; closing it pauses the job and opening it again continues it.
+Publishing opens a pull request, waits for the required checks, merges, and then compares `/news/manifest.json` with the approved content. Accepted is not published: an article counts as published only when the site serves it. One publication runs at a time. It continues with every page closed, checked every five minutes, or every five seconds while a page is open. *Publishing* lists all of them.
+
+If a check fails, the pull request is closed, the live site is unchanged and the article returns to Approved with the reason. If the site does not show a merged change within an hour, the publication fails with a note to look at the Cloudflare build.
+
+**Withdrawing takes a new build too. Until it is live, readers can still open the page.**
 
 To undo a published change, restore the earlier revision and publish it. In an emergency, revert the commit on `main` or roll back the deployment in Cloudflare.
+
+## Public site
+
+- Ten articles per page, newest first, with crawlable addresses: `/news/page/2`, `/news/topic/security`, `/news/category/video`. A topic or category appears once it has an article.
+- RSS 2.0 at `/news/feed.xml`, `/ko/news/feed.xml` and `/ja/news/feed.xml`: 30 articles, or `NEWS_FEED_LIMIT` in the build environment. The GUID is the permanent article ID. The earlier address `rss.xml` redirects.
+- `sitemap.xml` lists articles with the date of their last published change. Above 10,000 addresses it becomes an index of several files.
 
 ## Media
 
@@ -70,7 +103,7 @@ Images are optimized in the browser before upload, in a worker that can be cance
 
 Source images may have up to 60 megapixels and 60 MB. Location and camera data are removed. HEIC is refused because Chrome and Firefox cannot decode it; export a JPEG.
 
-The same file is stored once. A file is private until an article using it is published. To delete one, move it to the trash; that is possible only when no current or published article uses it, and permanent deletion only seven days later. The library warns when an old revision still uses it.
+The same file is stored once. A file is private until an article using it is published. To delete one, an administrator moves it to the trash; that is possible only when no current or published article uses it, and permanent deletion only seven days later. The library warns when an old revision still uses it.
 
 Files are named after their content and cached for a year in browsers and five minutes at the edge. **A withdrawn file can therefore remain in caches that already have it.** For anything urgent, also purge the URL in Cloudflare.
 
@@ -94,16 +127,19 @@ A test site with 1,000 generated articles built in 3.4 s. Its search index was 1
 
 ## Security
 
-- Every API route checks the identity on the server. Production accepts only a Cloudflare Access token whose signature, issuer, audience and expiry are valid and whose email is on the allowlist. A hidden URL is not relied on.
-- Changes need a same-origin request with a custom header, which another site cannot send.
-- Automation has its own role: it can only add drafts and media, is rate limited, and must use idempotency keys.
+- Every API route checks the identity, role and ownership on the server. Production accepts only a Cloudflare Access token whose signature, issuer, audience and expiry are valid, from an active account in D1. Email headers are ignored and nobody gets an account by signing in.
+- The admin answers only on its own address; `workers.dev` and preview addresses are off.
+- An article of someone else looks like a missing one to an author.
+- Changes need a same-origin request with a custom header, which another site cannot send. There is no CORS.
+- Automation has its own role: it can only add drafts and media, cannot approve or publish, is rate limited, and must use idempotency keys.
 - Markdown cannot produce scripts, frames or remote images. The strict Content-Security-Policy is a second barrier.
 - Uploads are identified by their bytes, stripped of metadata, limited while they are read, and served with `nosniff` and a sandbox policy.
 - Link checks refuse private addresses, credentials and unusual ports, at every redirect.
+- Admin responses are never cached publicly.
 - Drafts and unpublished media are never in the build, search index, feeds, sitemap or public repository.
-- Reviews, approvals, publishing and deletions are logged with time and person.
-- The Worker answers 503 when a setting is missing instead of running with less protection.
+- Reviews, approvals, publishing, deletions and changes to people are logged with time and person, in the same transaction.
+- The Worker answers 503 when a setting is missing or malformed instead of running with less protection.
 
 ## Tests
 
-`npm run check` runs lint, types, both builds and all tests. The storage tests run the R2 adapter against Cloudflare's local R2. `npm run test:e2e` writes and publishes an article in Chrome; `SHOTS=<folder>` also saves screenshots.
+`npm run check` runs lint, types, both builds and all tests. The API tests run against Cloudflare's local D1, the storage tests against its local R2. `npm run test:e2e` writes, reviews, publishes and withdraws in Chrome with all three roles; `SHOTS=<folder>` also saves screenshots.

@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { GitHubPublisher } from '../admin/server/publisher-github';
 import { LocalPublisher } from '../admin/server/publisher-local';
-import { parseDocument } from '../news/document';
-import { article, harness, png } from './helpers';
+import { contentHash, parseDocument } from '../news/document';
+import { article, harness, markdown, png } from './helpers';
 
 type Harness = Awaited<ReturnType<typeof harness>>;
 async function approved(h: Harness, change = {}, body = 'Text') {
@@ -53,7 +53,7 @@ test('a batch goes from approval to confirmed deployment', async () => {
   h.publisher.deployed = true;
   assert.equal((await refresh(h, started.data.id)).state, 'done');
   const live = await get(h, a.article.id);
-  assert.deepEqual([live.article.status, live.published.slug, live.approval], ['published', 'one', null]);
+  assert.deepEqual([live.article.status, live.published.slug, live.actions], ['published', 'one', ['edit', 'archive']]);
   const file = await h.call('GET', '/media/' + cover, { as: 'public' });
   assert.match(file.headers.get('cache-control')!, /public.*immutable/);
   assert.equal((await h.call('GET', '/media/' + cover, { as: 'public', headers: { 'if-none-match': file.headers.get('etag')! } })).status, 304);
@@ -69,9 +69,8 @@ test('unapproved or changed articles never reach the publisher', async () => {
   assert.equal(result.data.error.code, 'publish.not_approved');
   assert.equal((await get(h, good.article.id)).article.status, 'approved', 'the whole batch rolled back');
   // Text altered in storage after approval no longer matches what was approved.
-  const key = `articles/${good.article.id}.json`;
-  const stored = JSON.parse(new TextDecoder().decode(h.storage.objects.get(key)!.body));
-  await h.storage.put(key, JSON.stringify({ ...stored, body: 'tampered' }), { summary: h.storage.objects.get(key)!.summary });
+  const [key] = [...h.storage.objects.keys()].filter((k) => k.includes(good.article.id));
+  h.storage.objects.set(key, new TextEncoder().encode('tampered'));
   assert.equal((await publish(h, [good.article.id])).data.error.code, 'publish.not_approved');
   assert.equal(h.publisher.jobs.length, 0);
 });
@@ -88,6 +87,7 @@ test('a failed build keeps the live version and returns the article to approved'
   const h = await harness();
   const cover = await image(h, 3);
   const doc = await approved(h, {}, `![a](media:${cover})`);
+  assert.equal((await publish(h, [doc.article.id], 'delete')).data.error.code, 'publish.action');
   const job = (await publish(h, [doc.article.id])).data;
   h.publisher.state = { state: 'failed', reason: 'validate' };
   const failed = await refresh(h, job.id);
@@ -97,6 +97,9 @@ test('a failed build keeps the live version and returns the article to approved'
   assert.deepEqual([after.article.status, after.lastError, after.published], ['approved', 'validate', null]);
   assert.equal(await isPublic(h, cover), false);
   assert.equal((await publish(h, [doc.article.id])).status, 202, 'the next attempt is not blocked');
+  const { items } = (await h.call('GET', '/publish')).data;
+  assert.deepEqual(items.map((j: { state: string; error: string | null }) => [j.state, j.error]).sort(), [['checking', null], ['failed', 'validate']]);
+  assert.deepEqual([items[0].by, items[0].items[0].title], ['admin@localhost', 'A title']);
 });
 
 test('a publisher outage rolls back and releases the lock', async () => {
@@ -108,6 +111,7 @@ test('a publisher outage rolls back and releases the lock', async () => {
   assert.equal((await get(h, doc.article.id)).article.status, 'approved');
   h.publisher.submit = submit;
   assert.equal((await publish(h, [doc.article.id])).status, 202);
+  assert.equal((await get(h, doc.article.id)).lastError, null);
   const active = (await h.call('GET', '/articles')).data.job;
   assert.equal((await h.call('POST', `/publish/${active.id}/cancel`, { body: {} })).data.state, 'failed');
 });
@@ -132,7 +136,7 @@ test('editing a published article leaves the public version alone until republis
   const { changes } = h.publisher.jobs.at(-1)!;
   assert.equal(changes['content/news/en/first.md'], null);
   const republished = parseDocument(changes['content/news/en/second.md']!).article;
-  assert.deepEqual([republished.aliases, republished.publishedAt], [['first'], live.published.publishedAt]);
+  assert.deepEqual([republished.aliases, republished.publishedAt], [['first'], live.article.publishedAt]);
   assert.deepEqual([await isPublic(h, old), await isPublic(h, fresh)], [false, true], 'replaced media turns private');
   await go([doc.article.id], 'archive');
   assert.equal(h.publisher.jobs.at(-1)!.changes['content/news/en/second.md'], null);
@@ -160,6 +164,137 @@ test('a public address stays reserved while a draft renames it', async () => {
   assert.ok(review.validation.issues.some((i: { code: string }) => i.code === 'slug.conflict'));
   const moved = await h.call('PUT', path, { etag: renamed.data.etag, body: { article: { ...live.article, locale: 'ko' }, body: 'Text' } });
   assert.equal(moved.data.error.code, 'article.locale_changed');
+});
+
+test('a merged change that never reaches the site is reported, and can be repeated', async () => {
+  const h = await harness();
+  const cover = await image(h, 6);
+  const doc = await approved(h, {}, `![a](media:${cover})`);
+  const job = (await publish(h, [doc.article.id])).data;
+  h.publisher.state = { state: 'ready' };
+  h.publisher.deployed = false;
+  assert.equal((await refresh(h, job.id)).state, 'deploying');
+  h.clock.now += 59 * 60_000;
+  assert.equal((await refresh(h, job.id)).state, 'deploying');
+  h.clock.now += 2 * 60_000;
+  const late = await refresh(h, job.id);
+  assert.deepEqual([late.state, late.error], ['failed', 'publish.deploy_timeout']);
+  assert.equal((await get(h, doc.article.id)).article.status, 'approved');
+  assert.equal(await isPublic(h, cover), true, 'the pages may still appear and need their files');
+  h.publisher.deployed = true;
+  const again = (await publish(h, [doc.article.id])).data;
+  h.publisher.state = { state: 'ready' };
+  assert.equal((await refresh(h, again.id)).state, 'done');
+});
+
+test('the schedule finishes a job without any open page, and frees one that crashed at the start', async () => {
+  const h = await harness();
+  const doc = await approved(h);
+  const job = (await publish(h, [doc.article.id])).data;
+  h.publisher.state = { state: 'ready' };
+  await h.maintain();
+  assert.equal((await h.call('GET', '/publish/' + job.id)).data.state, 'done');
+  await h.maintain();
+
+  const other = await approved(h, { slug: 'other', title: 'Other' });
+  h.publisher.submit = () => new Promise(() => {});
+  void publish(h, [other.article.id]);
+  while ((await get(h, other.article.id)).article.status !== 'publishing') await new Promise((r) => setTimeout(r, 5));
+  assert.equal((await publish(h, [doc.article.id], 'archive')).data.error.code, 'publish.busy');
+  h.clock.now += 6 * 60_000;
+  await h.maintain();
+  const freed = await get(h, other.article.id);
+  assert.deepEqual([freed.article.status, freed.lastError], ['approved', 'publish.interrupted']);
+});
+
+test('several pages asking at once finish a job once', async () => {
+  const h = await harness();
+  const doc = await approved(h);
+  const job = (await publish(h, [doc.article.id])).data;
+  h.publisher.state = { state: 'ready' };
+  const states = await Promise.all(Array.from({ length: 5 }, () => refresh(h, job.id)));
+  assert.ok(states.every((s) => s.state === 'done' || s.state === 'deploying'));
+  const done = await get(h, doc.article.id);
+  assert.equal(done.article.status, 'published');
+  assert.equal(Number(done.etag), Number(doc.etag) + 2, 'one step to publishing and one to published');
+});
+
+test('an article published before the CMS existed is adopted only if the live site confirms it', async () => {
+  const h = await harness();
+  const text = markdown({ id: 'legacy', slug: 'legacy', translationKey: 'legacy', title: 'Legacy', status: 'published', publishedAt: '2026-12-01T00:00:00Z', aliases: ['older'] });
+  const send = (body: string, as: 'admin' | 'editor' = 'admin') => h.call('POST', '/articles/import', { as, body: { markdown: body } });
+  assert.equal((await send(text)).data.error.code, 'import.not_live');
+  h.publisher.site.legacy = await contentHash(parseDocument(text));
+  assert.equal((await send(text, 'editor')).data.error.code, 'import.not_draft');
+  assert.equal((await send(text.replace('Some text', 'Forged'))).data.error.code, 'import.not_live');
+  assert.equal((await send(text)).status, 201);
+  const saved = await get(h, 'legacy');
+  assert.deepEqual([saved.article.status, saved.article.publishedAt, saved.article.aliases, saved.published.slug], ['published', '2026-12-01T00:00:00Z', ['older'], 'legacy']);
+  assert.equal((await send(text)).status, 200, 'importing again changes nothing');
+  const thief = await h.call('POST', '/articles', { body: { article: article({ id: 'thief', translationKey: 'thief', slug: 'older', title: 'Thief' }), body: 'x' } });
+  const review = (await h.call('POST', '/articles/thief/submit', { etag: thief.data.etag, body: {} })).data;
+  assert.ok(review.validation.issues.some((i: { code: string }) => i.code === 'slug.conflict'), 'its old address is reserved too');
+});
+
+test('losing a race to release keeps the files of the new pages public', async () => {
+  const h = await harness();
+  const cover = await image(h, 7);
+  const doc = await approved(h, {}, `![a](media:${cover})`);
+  const job = (await publish(h, [doc.article.id])).data;
+  h.publisher.state = { state: 'ready' };
+  h.publisher.deployed = false;
+  h.publisher.release = async () => {
+    h.publisher.state = { state: 'released' }; // the schedule merged a moment earlier
+    throw new Error('already merged');
+  };
+  assert.equal((await refresh(h, job.id)).state, 'deploying');
+  assert.equal(await isPublic(h, cover), true);
+  await h.db.prepare('UPDATE media SET public = 0').run();
+  h.publisher.deployed = true;
+  assert.equal((await refresh(h, job.id)).state, 'done');
+  assert.equal(await isPublic(h, cover), true, 'finishing restores what must be public');
+});
+
+test('a release that really fails exposes nothing and can be tried again', async () => {
+  const h = await harness();
+  const cover = await image(h, 8);
+  const doc = await approved(h, {}, `![a](media:${cover})`);
+  const job = (await publish(h, [doc.article.id])).data;
+  h.publisher.state = { state: 'ready' };
+  const { release } = h.publisher;
+  h.publisher.release = async () => { throw new Error('GitHub is down'); };
+  assert.equal((await h.call('POST', `/publish/${job.id}/refresh`, { body: {} })).status, 500);
+  assert.equal(await isPublic(h, cover), false);
+  h.publisher.release = release;
+  assert.equal((await refresh(h, job.id)).state, 'done');
+});
+
+test('the clock of the browser that wrote an article does not matter', async () => {
+  const h = await harness();
+  const doc = await approved(h, { createdAt: '2020-01-01T00:00:00Z', updatedAt: '2020-01-01T00:00:00Z' });
+  assert.equal(doc.article.createdAt, new Date(h.clock.now).toISOString());
+  const job = await publish(h, [doc.article.id]);
+  assert.equal(job.status, 202);
+  h.publisher.state = { state: 'ready' };
+  assert.equal((await refresh(h, job.data.id)).state, 'done');
+});
+
+test('withdrawing and deleting are separate steps', async () => {
+  const h = await harness();
+  const doc = await approved(h);
+  const run = async (action: string) => {
+    const job = (await publish(h, [doc.article.id], action)).data;
+    h.publisher.state = { state: 'ready' };
+    return refresh(h, job.id);
+  };
+  await run('publish');
+  const live = await get(h, doc.article.id);
+  assert.equal((await h.call('DELETE', '/articles/' + doc.article.id, { etag: live.etag })).status, 409);
+  assert.equal((await h.call('POST', '/publish', { as: 'editor', body: { ids: [doc.article.id], action: 'archive' } })).status, 403);
+  await run('archive');
+  const gone = await get(h, doc.article.id);
+  assert.deepEqual([gone.article.status, gone.body], ['archived', 'Text\n'], 'the text is kept');
+  assert.equal((await h.call('DELETE', '/articles/' + doc.article.id, { etag: gone.etag })).status, 200);
 });
 
 test('an unreachable site never confirms a withdrawal', async () => {
@@ -213,6 +348,8 @@ test('GitHub publishing merges only after every required check passes', async ()
   pull.mergeable_state = 'clean';
   assert.deepEqual(await publisher.poll(ref), { state: 'ready' });
   await publisher.release(ref, 'content(news): publish');
+  const none = await publisher.submit('job2', 'content(news): archive', { 'content/news/en/never.md': null });
+  assert.deepEqual([await publisher.poll(none.ref), log.filter((l) => l.path === '/pulls').length], [{ state: 'released' }, 1], 'nothing to change needs no pull request');
   const merge = log.find((l) => l.path === '/pulls/7/merge')!;
   assert.deepEqual([merge.body!.merge_method, merge.body!.sha], ['squash', 'head']);
   assert.deepEqual(await publisher.poll(ref), { state: 'released' });

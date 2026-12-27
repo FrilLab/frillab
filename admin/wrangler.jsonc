@@ -13,18 +13,32 @@
     "binding": "ASSETS",
     "run_worker_first": true
   },
+  // The admin has its own address, so Cloudflare Access can protect all of it. Keep it equal to CMS_URL.
+  // Readers load article media from the public site's address.
   "routes": [
-    { "pattern": "frillab.com/admin*", "zone_name": "frillab.com" },
+    { "pattern": "cms.frillab.com", "custom_domain": true },
     { "pattern": "frillab.com/media/*", "zone_name": "frillab.com" }
   ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "frillab-cms",
+      // Placeholder. Replace it with the ID that `wrangler d1 create frillab-cms` prints.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
   "r2_buckets": [{ "binding": "MEDIA_BUCKET", "bucket_name": "frillab-media" }],
+  // Finishes publications while no admin page is open, and removes leftovers.
+  "triggers": { "crons": ["*/5 * * * *"] },
   "ratelimits": [
-    { "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }
+    { "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 240, "period": 60 } }
   ],
   "vars": {
     "GITHUB_REPOSITORY": "FrilLab/frillab",
     "GITHUB_BRANCH": "main",
     "SITE_URL": "https://frillab.com",
+    "CMS_URL": "https://cms.frillab.com",
     "AUTOMATION_ENABLED": "false"
   },
   "observability": { "enabled": true }

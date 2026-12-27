@@ -5,17 +5,19 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { contentHash, type Document, parseDocument } from '../news/document';
 import { highlight } from '../news/highlight';
 import { renderMarkdown } from '../news/markdown';
-import { categories, type MediaManifest, mediaManifestSchema, newsLocales, type NewsLocale } from '../news/schema';
+import { categories, type MediaManifest, mediaManifestSchema, newsLocales, type NewsLocale, topics } from '../news/schema';
 import { validateDocument } from '../news/validate';
 import type { Media, Row } from '../src/news/article';
 import { formatDate, newsCopy, newsHome } from '../src/news/copy';
 import { type Alternate, ArticlePage, ListPage } from '../src/news/pages';
+import { buildSitemap, type SitemapEntry } from './sitemap';
 import { escapeAttribute as attr, fillTemplate } from './template';
 
 const SITE = 'https://frillab.com';
 /** The empty HTML shell of every News page, relative to the project and to the build output. */
 export const NEWS_TEMPLATE = 'src/news/page.html';
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 10;
+const FEED_LIMIT = 30;
 const DEFAULT_IMAGE = SITE + '/brand/frillab-social.png';
 const ogLocale: Record<NewsLocale, string> = { en: 'en_US', ko: 'ko_KR', ja: 'ja_JP' };
 
@@ -59,14 +61,42 @@ export async function loadContent(content: string, now: Date) {
   return { published, drafts, media };
 }
 
-const cdata = (value: string) =>
+const escapeXml = (value: string) =>
   value.replace(/\p{Cc}/gu, ' ').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+/** RSS 2.0 for any selection of articles. The GUID is the permanent article ID, so edits and new addresses never repeat an item. */
+function feed(locale: NewsLocale, channel: { path: string; title: string; description: string }, items: { doc: Document; url: string }[]) {
+  const t = newsCopy[locale];
+  return (
+    '<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>' +
+    `<title>${escapeXml(channel.title)}</title><link>${SITE + channel.path}</link><description>${escapeXml(channel.description)}</description><language>${locale}</language>` +
+    `<atom:link href="${SITE + channel.path}/feed.xml" rel="self" type="application/rss+xml"/>` +
+    items
+      .map(
+        ({ doc: { article }, url }) =>
+          `<item><title>${escapeXml(article.title)}</title><link>${SITE + url}</link><guid isPermaLink="false">${article.id}</guid>` +
+          `<pubDate>${new Date(article.publishedAt!).toUTCString()}</pubDate>${[article.topic && t.topics[article.topic], t.categories[article.category]].filter((name) => name !== undefined).map((name) => `<category>${escapeXml(name)}</category>`).join('')}` +
+          `<description>${escapeXml(article.description)}</description></item>`,
+      )
+      .join('') +
+    '</channel></rss>\n'
+  );
+}
+
 /** `<` is escaped so article text can never close the script element. */
 const jsonLd = (value: unknown) =>
   '<script type="application/ld+json">' + JSON.stringify(value).replaceAll('<', '\\u003c') + '</script>';
 
+export type NewsOptions = { content: string; mediaBase: string; feedLimit?: number; now?: Date };
+
+/** Reads the build settings of News. A wrong value stops the build instead of being ignored. */
+export function newsOptions(env: Record<string, string | undefined>, content = 'content'): NewsOptions {
+  const feedLimit = Number(env.NEWS_FEED_LIMIT || FEED_LIMIT);
+  if (!Number.isInteger(feedLimit) || feedLimit < 1) throw new Error('NEWS_FEED_LIMIT must be a positive whole number');
+  return { content: env.NEWS_CONTENT_DIR ?? content, mediaBase: env.MEDIA_PUBLIC_BASE_URL || '/media', feedLimit };
+}
+
 /** Renders every News file in memory. The build writes them; the dev server answers from them. */
-export async function renderNews({ template, content, mediaBase, now = new Date() }: { template: string; content: string; mediaBase: string; now?: Date }) {
+export async function renderNews({ template, content, mediaBase, feedLimit = FEED_LIMIT, now = new Date() }: NewsOptions & { template: string }) {
   const { published, drafts, media: manifests } = await loadContent(content, now);
   const base = mediaBase.replace(/\/$/, '');
   const media: Media = { url: (id) => `${base}/${id}`, info: (id) => manifests.get(id) };
@@ -76,12 +106,12 @@ export async function renderNews({ template, content, mediaBase, now = new Date(
     article.cover ? media.url(manifests.get(article.cover.media)?.thumb ?? article.cover.media) : null;
   const rowOf = (doc: Document): Row => ({
     url: urlOf(doc), title: doc.article.title, description: doc.article.description,
-    category: doc.article.category, date: doc.article.publishedAt!, tags: doc.article.tags, thumb: thumbOf(doc),
+    category: doc.article.category, topic: doc.article.topic, date: doc.article.publishedAt!, tags: doc.article.tags, thumb: thumbOf(doc),
   });
 
   const files = new Map<string, string>();
   const write = (path: string, body: string) => files.set(path, body);
-  const sitemap: { url: string; lastmod?: string; alternates: Alternate[] }[] = [];
+  const sitemap: SitemapEntry[] = [];
 
   const page = (
     url: string,
@@ -106,7 +136,7 @@ export async function renderNews({ template, content, mediaBase, now = new Date(
                 `<link rel="alternate" hreflang="x-default" href="${SITE + fallback.href}" />`,
               ]
             : []),
-          `<link rel="alternate" type="application/rss+xml" title="FrilLab ${attr(newsCopy[locale].title)}" href="${newsHome(locale)}/rss.xml" />`,
+          `<link rel="alternate" type="application/rss+xml" title="FrilLab ${attr(newsCopy[locale].title)}" href="${newsHome(locale)}/feed.xml" />`,
           ...(meta.robots ? [`<meta name="robots" content="${meta.robots}" />`] : []),
           `<meta property="og:type" content="${meta.type ?? 'website'}" />`,
           `<meta property="og:title" content="${attr(meta.title)}" />`,
@@ -122,7 +152,8 @@ export async function renderNews({ template, content, mediaBase, now = new Date(
     );
   };
 
-  const redirects: string[] = [];
+  // The feed's address before the CMS. Readers follow it once and remember the new one.
+  const redirects = newsLocales.map((locale) => `${newsHome(locale)}/rss.xml ${newsHome(locale)}/feed.xml 301`);
   for (const locale of newsLocales) {
     const t = newsCopy[locale];
     const root = newsHome(locale);
@@ -133,6 +164,7 @@ export async function renderNews({ template, content, mediaBase, now = new Date(
       .filter(({ article }) => article.locale === [locale, ...newsLocales].find((l) => published.some((d) => d.article.translationKey === article.translationKey && d.article.locale === l)))
       .map((doc): Row => (doc.article.locale === locale ? rowOf(doc) : { ...rowOf(doc), language: doc.article.locale }));
     const present = categories.filter((c) => rows.some((row) => row.category === c));
+    const covered = topics.filter((c) => rows.some((row) => row.topic === c));
 
     const listing = (path: string, selected: Row[], filter: Parameters<typeof ListPage>[0]['filter'], title: string, alternates: Alternate[]) => {
       const pages = Math.max(1, Math.ceil(selected.length / PAGE_SIZE));
@@ -146,6 +178,7 @@ export async function renderNews({ template, content, mediaBase, now = new Date(
             locale={locale}
             alternates={alternates}
             rows={selected.slice((n - 1) * PAGE_SIZE, n * PAGE_SIZE)}
+            topics={covered}
             categories={present}
             filter={filter}
             page={n}
@@ -163,12 +196,12 @@ export async function renderNews({ template, content, mediaBase, now = new Date(
     };
     const withPosts = newsLocales.filter((l) => l === locale || published.some((d) => d.article.locale === l));
     listing(root, rows, {}, t.title, withPosts.map((l) => ({ locale: l, href: newsHome(l) })));
-    for (const category of present) {
-      const alternates = newsLocales
-        .filter((l) => published.some((d) => d.article.locale === l && d.article.category === category))
-        .map((l) => ({ locale: l, href: `${newsHome(l)}/category/${category}` }));
-      listing(`${root}/category/${category}`, rows.filter((r) => r.category === category), { category }, t.categories[category], alternates);
-    }
+    const within = (path: string, matches: (item: Pick<Row, 'topic' | 'category'>) => boolean, filter: { topic?: Row['topic']; category?: Row['category'] }, title: string) =>
+      listing(root + path, rows.filter(matches), filter, title, newsLocales
+        .filter((l) => published.some(({ article }) => article.locale === l && matches(article)))
+        .map((l) => ({ locale: l, href: newsHome(l) + path })));
+    for (const topic of covered) within('/topic/' + topic, (item) => item.topic === topic, { topic }, t.topics[topic]);
+    for (const category of present) within('/category/' + category, (item) => item.category === category, { category }, t.categories[category]);
     for (const tag of [...new Set(own.flatMap((r) => r.tags))].sort())
       listing(`${root}/tag/${tag}`, own.filter((r) => r.tags.includes(tag)), { tag }, '#' + tag, []);
 
@@ -180,7 +213,7 @@ export async function renderNews({ template, content, mediaBase, now = new Date(
         .filter((d) => d !== undefined)
         .map((d) => ({ locale: d.article.locale, href: urlOf(d) }));
       const related = own
-        .map((row, at) => ({ row, at, score: row.tags.filter((tag) => article.tags.includes(tag)).length * 2 + Number(row.category === article.category) }))
+        .map((row, at) => ({ row, at, score: row.tags.filter((tag) => article.tags.includes(tag)).length * 2 + Number(row.topic === article.topic) * 2 + Number(row.category === article.category) }))
         .filter((r) => r.at !== i && r.score > 0)
         .sort((a, b) => b.score - a.score || a.at - b.at)
         .slice(0, 3)
@@ -188,7 +221,7 @@ export async function renderNews({ template, content, mediaBase, now = new Date(
       const url = own[i].url;
       const image = article.cover ? absolute(media.url(article.cover.media)) : DEFAULT_IMAGE;
       const publisher = { '@type': 'Organization', name: 'FrilLab', url: SITE };
-      page(url, locale, <ArticlePage article={article} html={html} headings={headings} media={media} alternates={alternates} related={related} />, {
+      page(url, locale, <ArticlePage article={article} html={html} headings={headings} media={media} alternates={alternates} related={related} newer={own[i - 1]} older={own[i + 1]} />, {
         title: `${article.title} — FrilLab`,
         description: article.description,
         alternates,
@@ -204,6 +237,7 @@ export async function renderNews({ template, content, mediaBase, now = new Date(
             headline: article.title,
             description: article.description,
             inLanguage: locale,
+            ...(article.topic ? { articleSection: t.topics[article.topic] } : {}),
             image: [image],
             datePublished: article.publishedAt,
             dateModified: article.updatedAt,
@@ -230,24 +264,9 @@ export async function renderNews({ template, content, mediaBase, now = new Date(
 
     write(
       root.slice(1) + '/search.json',
-      JSON.stringify(rows.map((row) => ({ ...row, category: t.categories[row.category], day: formatDate(row.date, locale), languageName: row.language && newsCopy[row.language].language }))),
+      JSON.stringify(rows.map((row) => ({ ...row, category: t.categories[row.category], topic: row.topic && t.topics[row.topic], day: formatDate(row.date, locale), languageName: row.language && newsCopy[row.language].language }))),
     );
-    write(
-      root.slice(1) + '/rss.xml',
-      '<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>' +
-        `<title>FrilLab ${cdata(t.title)}</title><link>${SITE + root}</link><description>${cdata(t.description)}</description><language>${locale}</language>` +
-        `<atom:link href="${SITE + root}/rss.xml" rel="self" type="application/rss+xml"/>` +
-        docs
-          .slice(0, 50)
-          .map(
-            (doc) =>
-              `<item><title>${cdata(doc.article.title)}</title><link>${SITE + urlOf(doc)}</link><guid isPermaLink="false">${doc.article.id}</guid>` +
-              `<pubDate>${new Date(doc.article.publishedAt!).toUTCString()}</pubDate><category>${cdata(t.categories[doc.article.category])}</category>` +
-              `<description>${cdata(doc.article.description)}</description></item>`,
-          )
-          .join('') +
-        '</channel></rss>\n',
-    );
+    write(root.slice(1) + '/feed.xml', feed(locale, { path: root, title: `FrilLab ${t.title}`, description: t.description }, docs.slice(0, feedLimit).map((doc) => ({ doc, url: urlOf(doc) }))));
   }
 
   // Lets the admin confirm which exact version readers are being served.
@@ -260,7 +279,7 @@ export async function renderNews({ template, content, mediaBase, now = new Date(
   return { files, redirects, sitemap, articles: published.length, drafts };
 }
 
-export async function buildNews({ out, ...options }: { out: string; content: string; mediaBase: string; now?: Date }) {
+export async function buildNews({ out, ...options }: NewsOptions & { out: string }) {
   const template = await readFile(join(out, NEWS_TEMPLATE), 'utf8');
   const { files, redirects, sitemap, articles, drafts } = await renderNews({ template, ...options });
   // Only the shell lives here; it is not a page.
@@ -271,24 +290,9 @@ export async function buildNews({ out, ...options }: { out: string; content: str
       await writeFile(join(out, path), body);
     }),
   );
-  if (redirects.length) {
-    const path = join(out, '_redirects');
-    await writeFile(path, (await readFile(path, 'utf8')).trimEnd() + '\n' + redirects.join('\n') + '\n');
-  }
-  const path = join(out, 'sitemap.xml');
-  const entries = sitemap.map(
-    ({ url, lastmod, alternates }) =>
-      `<url><loc>${SITE + url}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}` +
-      (alternates.length > 1
-        ? alternates.map((a) => `<xhtml:link rel="alternate" hreflang="${a.locale}" href="${SITE + a.href}"/>`).join('')
-        : '') +
-      '</url>',
-  );
-  await writeFile(
-    path,
-    (await readFile(path, 'utf8'))
-      .replace('<urlset ', '<urlset xmlns:xhtml="http://www.w3.org/1999/xhtml" ')
-      .replace('</urlset>', () => entries.join('') + '</urlset>'),
-  );
+  const rules = join(out, '_redirects');
+  await writeFile(rules, (await readFile(rules, 'utf8')).trimEnd() + '\n' + redirects.join('\n') + '\n');
+  const base = await readFile(join(out, 'sitemap.xml'), 'utf8');
+  for (const [name, xml] of buildSitemap(base, sitemap, SITE)) await writeFile(join(out, name), xml);
   return { articles, drafts };
 }

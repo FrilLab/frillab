@@ -95,10 +95,11 @@ const stable = (value: unknown): unknown =>
       : value;
 
 /**
- * Identifies what a reviewer approved. Workflow fields are excluded, so moving
- * through the lifecycle keeps an approval while any content edit voids it.
+ * Identifies what a reviewer approved. Workflow fields and times are excluded:
+ * the server sets them, so moving through the lifecycle keeps an approval while any
+ * content edit voids it.
  */
 export function contentHash({ article, body }: Document): Promise<string> {
-  const { status: _s, updatedAt: _u, publishedAt: _p, aliases: _a, ...content } = article;
+  const { status: _s, createdAt: _c, updatedAt: _u, publishedAt: _p, aliases: _a, ...content } = article;
   return sha256Hex(JSON.stringify(stable({ content, body: normalizeBody(body) })));
 }

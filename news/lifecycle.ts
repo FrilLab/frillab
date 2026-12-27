@@ -2,12 +2,13 @@ import type { Status } from './schema';
 
 /**
  * Draft → (validation) → review → approved → publishing → published → archived.
- * Validation is a gate on `submit`, not a resting state: a failure stays a draft.
+ * Validation is a gate, not a resting state: a failure stays a draft. Whoever may
+ * skip the review approves a draft directly, and passes the same validation.
  */
 const transitions = {
   submit: { from: ['draft'], to: 'review' },
   return: { from: ['review', 'approved', 'archived'], to: 'draft' },
-  approve: { from: ['review'], to: 'approved' },
+  approve: { from: ['draft', 'review'], to: 'approved' },
   publish: { from: ['approved'], to: 'publishing' },
   published: { from: ['publishing'], to: 'published' },
   failed: { from: ['publishing'], to: 'approved' },

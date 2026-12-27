@@ -1,14 +1,23 @@
 import type { Issue } from '../../news/document';
 import type { Article } from '../../news/schema';
 import type { Purpose } from '../../news/media/policy';
-import type { ArticleSummary, AuditEvent, Revision, Stored } from '../server/articles';
-import type { MediaRecord, MediaUsage } from '../server/media';
+import type { Session } from '../server/app';
+import type { ArticleSummary, AuditEvent, Revision, RevisionInfo, Stored as StoredArticle } from '../server/articles';
+import type { MediaFilter, MediaRecord, MediaUsage } from '../server/media';
 import type { PublishJob } from '../server/publishing';
+import type { Role, User } from '../server/users';
 
-export type { ArticleSummary, AuditEvent, MediaRecord, MediaUsage, PublishJob, Revision, Stored };
+export type { ArticleSummary, AuditEvent, MediaRecord, MediaUsage, PublishJob, Revision, RevisionInfo, Role, Session, User };
+export type Stored = StoredArticle & { job?: PublishJob | null };
+export type Page<T> = { items: T[]; more: boolean };
 export type LibraryItem = MediaRecord & { used: boolean };
-export type Library = { items: LibraryItem[]; usage: MediaUsage; incomplete: { id: string; at: string; name: string }[] };
-export type RevisionInfo = Omit<Revision, 'article' | 'body'> & { title: string; key: string };
+export type Library = Page<LibraryItem> & { usage: MediaUsage | null };
+export type ArticleQuery = { q?: string; status?: string; category?: string; topic?: string; page?: number };
+
+const search = (values: Record<string, string | number | undefined>) => {
+  const query = new URLSearchParams(Object.entries(values).flatMap(([key, value]) => (value ? [[key, String(value)]] : [])));
+  return query.size ? '?' + query : '';
+};
 
 export class RequestError extends Error {
   constructor(
@@ -21,6 +30,7 @@ export class RequestError extends Error {
   }
 }
 const base = '/admin/api';
+export const exportFile = (id: string) => `${base}/articles/${id}/export`;
 export const mediaFile = (id: string) => `${base}/media/${id}/file`;
 
 function failure(status: number, payload: unknown) {
@@ -53,10 +63,10 @@ async function call<T>(method: string, path: string, options: { body?: unknown; 
 }
 
 export const api = {
-  session: () => call<{ id: string; logout: boolean }>('GET', '/session'),
-  login: (key: string) => call('POST', '/session', { body: { key } }),
+  session: () => call<Session>('GET', '/session'),
+  login: (key: string, user: string) => call('POST', '/session', { body: { key, user } }),
   logout: () => call('DELETE', '/session'),
-  articles: () => call<{ articles: ArticleSummary[]; job: PublishJob | null }>('GET', '/articles'),
+  articles: (query: ArticleQuery) => call<Page<ArticleSummary> & { approved: string[]; job: PublishJob | null }>('GET', '/articles' + search(query)),
   article: (id: string) => call<Stored>('GET', '/articles/' + id),
   create: (article: Article, body: string) => call<Stored>('POST', '/articles', { body: { article, body } }),
   save: (id: string, etag: string, article: Article, body: string, autosave: boolean) =>
@@ -66,19 +76,22 @@ export const api = {
   submit: (id: string, etag: string) => call<Stored>('POST', `/articles/${id}/submit`, { etag }),
   approve: (id: string, etag: string, contentHash: string, sourcesConfirmed: boolean) =>
     call<Stored>('POST', `/articles/${id}/approve`, { etag, body: { contentHash, sourcesConfirmed } }),
-  sendBack: (id: string, etag: string) => call<Stored>('POST', `/articles/${id}/return`, { etag }),
+  sendBack: (id: string, etag: string, note?: string) => call<Stored>('POST', `/articles/${id}/return`, { etag, body: { note } }),
   history: (id: string) => call<{ revisions: RevisionInfo[]; events: AuditEvent[] }>('GET', `/articles/${id}/history`),
   revision: (id: string, key: string) => call<Revision>('GET', `/articles/${id}/history/${key}`),
   restore: (id: string, etag: string, key: string) => call<Stored>('POST', `/articles/${id}/history/${key}`, { etag }),
   publish: (ids: string[], action: 'publish' | 'archive', key: string) => call<PublishJob>('POST', '/publish', { body: { ids, action }, key }),
+  jobs: (page: number) => call<Page<PublishJob>>('GET', '/publish' + search({ page })),
   refreshJob: (id: string) => call<PublishJob>('POST', `/publish/${id}/refresh`),
   cancelJob: (id: string) => call<PublishJob>('POST', `/publish/${id}/cancel`),
-  media: () => call<Library>('GET', '/media'),
+  media: (query: Partial<MediaFilter> & { usage?: 1 } = {}) => call<Library>('GET', '/media' + search(query)),
   setAlt: (id: string, alt: string) => call<MediaRecord>('PATCH', '/media/' + id, { body: { alt } }),
   trash: (id: string) => call<MediaRecord>('POST', `/media/${id}/trash`),
   untrash: (id: string) => call<MediaRecord>('POST', `/media/${id}/restore`),
   removeMedia: (id: string, history: boolean) => call('DELETE', `/media/${id}${history ? '?history=include' : ''}`),
-  discardUpload: (id: string) => call('DELETE', '/uploads/' + id),
+  users: () => call<{ items: User[] }>('GET', '/users'),
+  addUser: (name: string, role: Role) => call<User>('POST', '/users', { body: { name, role } }),
+  updateUser: (id: string, change: { role?: Role; active?: boolean }) => call<User>('PATCH', '/users/' + id, { body: change }),
 };
 
 /** XMLHttpRequest, because fetch cannot report upload progress. */

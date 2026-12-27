@@ -82,10 +82,7 @@ export function useUploads(onDone: (media: MediaRecord, item: UploadItem) => voi
         try {
           if (entry.file.size > MAX_SOURCE_BYTES) throw new RequestError(0, 'media.too_large');
           const result = await optimizeFile(entry.file, purposes, entry.abort.signal);
-          const known = await api.media().then(
-            ({ items: library }) => library.find((m) => m.sourceHash === result.sourceHash && m.purpose === purpose && !m.trashedAt) ?? null,
-            () => null,
-          );
+          const known = await api.media({ source: result.sourceHash, purpose }).then(({ items: [found] }) => found ?? null, () => null);
           const visual = result.source.kind === 'image' || result.source.kind === 'svg';
           patch(id, {
             state: 'ready', result, existing: known,

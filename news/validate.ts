@@ -5,7 +5,7 @@ import { articleSchema, type Article, type MediaManifest } from './schema';
 /** What validation needs to know about every other article. */
 export type Neighbour = Pick<
   Article,
-  'id' | 'slug' | 'locale' | 'translationKey' | 'category' | 'title' | 'aliases'
+  'id' | 'slug' | 'locale' | 'translationKey' | 'category' | 'topic' | 'title' | 'aliases'
 >;
 export type ValidationContext = {
   now: Date;
@@ -23,7 +23,8 @@ export function referencedMedia(article: Article, refs: Pick<References, 'media'
   ];
 }
 
-const normalizeTitle = (title: string) =>
+/** Titles that differ only in case, width or punctuation count as the same. */
+export const normalizeTitle = (title: string) =>
   title.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 /**
@@ -60,6 +61,7 @@ export function validateDocument(doc: Document, context: ValidationContext): Iss
     if (!/\.(vtt|srt)$/.test(caption.media))
       add('error', 'video.caption_type', `video.captions.${i}.media`, caption.media);
   });
+  if (!article.topic) add('error', 'topic.missing', 'topic');
   if (article.category === 'video' && !article.video) add('error', 'video.missing', 'video');
   if (article.category === 'news' && !article.sources.length)
     add('error', 'sources.missing', 'sources');
@@ -90,8 +92,10 @@ export function validateDocument(doc: Document, context: ValidationContext): Iss
         add('error', 'translation.duplicate', 'translationKey', other.id);
       if (normalizeTitle(article.title) && normalizeTitle(other.title) === normalizeTitle(article.title))
         add('warning', 'content.duplicate', 'title', other.id);
-    } else if (other.translationKey === article.translationKey && other.category !== article.category)
-      add('warning', 'translation.category', 'category', other.id);
+    } else if (other.translationKey === article.translationKey) {
+      if (other.category !== article.category) add('warning', 'translation.category', 'category', other.id);
+      if (other.topic !== article.topic) add('warning', 'translation.topic', 'topic', other.id);
+    }
   }
   return issues;
 }

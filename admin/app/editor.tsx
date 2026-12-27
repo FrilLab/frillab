@@ -4,13 +4,13 @@ import { ArticleView } from '../../src/news/article';
 import { newsCopy, newsHome } from '../../src/news/copy';
 import { newArticle, newTranslation, slugify } from '../../news/draft';
 import { renderMarkdown, youtubeId } from '../../news/markdown';
-import { type Article, categories, newsLocales, type NewsLocale } from '../../news/schema';
-import { api, type ArticleSummary, type Library, mediaFile, type MediaRecord, type PublishJob, RequestError, type Stored } from './api';
+import { type Article, categories, newsLocales, type NewsLocale, topics } from '../../news/schema';
+import { api, exportFile, type Library, mediaFile, type MediaRecord, type PublishJob, RequestError, type Stored } from './api';
 import { explain, statusNames } from './copy';
 import { JobNotice, useJob } from './dashboard';
 import { HistoryPanel } from './history';
 import { MediaGrid } from './media';
-import { Field, IconButton, Link, navigate, Notice, useCopy, useTitle } from './ui';
+import { Field, IconButton, Link, navigate, Notice, Pager, useCopy, useSession, useTitle } from './ui';
 import { useUploads } from './uploads';
 import { UploadList } from './uploads-view';
 import { type Draft, unsentDraft, useDocument } from './use-document';
@@ -51,23 +51,27 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
   const { article, body } = draft;
   useTitle(article.title || t.untitled);
   const [pane, setPane] = useState<'write' | 'preview'>('write');
-  const [panel, setPanel] = useState<'history' | 'library' | 'cover' | null>(null);
+  const [panel, setPanel] = useState<'history' | 'library' | 'cover' | 'changes' | null>(null);
   const [library, setLibrary] = useState<Library | null>(null);
-  const [siblings, setSiblings] = useState<ArticleSummary[]>([]);
-  const [job, setJob] = useState<PublishJob | null>(null);
+  const [libraryPage, setLibraryPage] = useState(1);
+  const [job, setJob] = useState<PublishJob | null>(loaded?.job ?? null);
+  const session = useSession();
+  /** Set once a direct approval stopped at the sources. */
+  const [askSources, setAskSources] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [highlight, setHighlight] = useState<{ run: Highlighter } | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const status = state === 'saved' && stored ? stored.article.status : stored?.article.status === 'publishing' ? 'publishing' : 'draft';
-  const locked = status === 'publishing';
+  const admin = session.role === 'admin';
+  // Unsaved text becomes a draft of the person typing it, so what counts is what they may do with that.
+  const may = (action: Stored['actions'][number]) =>
+    state === 'saved' && stored ? stored.actions.includes(action) : action === 'submit' || (admin && (action === 'approve' || action === 'publish'));
+  const locked = stored !== null && !stored.actions.includes('edit');
+  const reviewing = status === 'review' && may('approve');
+  const checkSources = article.sources.length > 0 && (reviewing || (askSources && status === 'draft'));
 
-  useEffect(() => {
-    api.articles().then((data) => {
-      setSiblings(data.articles.filter((a) => a.translationKey === initial.article.translationKey && a.id !== initial.article.id));
-      if (data.job?.items.some((i) => i.id === initial.article.id)) setJob(data.job);
-    }, () => {});
-  }, [initial]);
   useEffect(() => {
     if (body.includes('```') && !highlight) void import('../../news/highlight').then((m) => setHighlight({ run: m.highlight }));
   }, [body, highlight]);
@@ -91,8 +95,26 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
     }
     setBusy(false);
   };
+  const approve = async (saved: Stored) => {
+    try {
+      const next = await api.approve(saved.article.id, saved.etag, saved.contentHash, confirmed);
+      setAskSources(false);
+      setConfirmed(false);
+      return next;
+    } catch (e) {
+      // Not a failure: the text passed every check, and only the author can vouch for the sources.
+      if ((e as RequestError).code !== 'sources.unconfirmed') throw e;
+      setAskSources(true);
+      return null;
+    }
+  };
   const publish = (action: 'publish' | 'archive') =>
     act(async (saved) => {
+      if (action === 'publish' && saved.article.status !== 'approved') {
+        const next = await approve(saved);
+        if (next?.article.status !== 'approved') return next ?? undefined;
+        doc.accept(next);
+      }
       setJob(await api.publish([saved.article.id], action, crypto.randomUUID()));
       return api.article(saved.article.id);
     });
@@ -122,9 +144,13 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
     [edit, insert],
   );
   const uploads = useUploads((media, item) => place(media, item.alt || media.alt, item.target === 'cover'));
+  const loadLibrary = (target: typeof panel, page: number) => {
+    setLibraryPage(page);
+    void api.media({ view: target === 'cover' ? 'images' : 'all', page }).then(setLibrary, doc.setError);
+  };
   const open = (next: typeof panel) => {
     setPanel(panel === next ? null : next);
-    if (next === 'library' || next === 'cover') void api.media().then(setLibrary, doc.setError);
+    if (next === 'library' || next === 'cover') loadLibrary(next, 1);
   };
 
   const onPaste = (event: ClipboardEvent) => {
@@ -153,7 +179,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
         <IconButton name="back" label={t.back} onClick={() => navigate('/admin/news')} />
         <p className="editor-state" role="status">
           <span data-status={status}>{statusNames[locale][status]}</span>
-          <span data-testid="save-state">{saveLabel}</span>
+          <span data-testid="save-state">{locked && status !== 'publishing' ? t.readOnly : saveLabel}</span>
         </p>
         <div className="actions">
           <Button className="pane-toggle" variant="ghost" size="sm" aria-pressed={pane === 'preview'} onClick={() => setPane(pane === 'write' ? 'preview' : 'write')}>
@@ -162,20 +188,17 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
           {stored && <IconButton name="history" label={t.history} aria-expanded={panel === 'history'} onClick={() => open('history')} />}
           {stored?.published && (
             <Button variant="ghost" size="sm" asChild>
-              <a href={`${newsHome(article.locale)}/${stored.published.slug}`} target="_blank" rel="noopener">{t.view}</a>
+              <a href={`${session.siteUrl}${newsHome(article.locale)}/${stored.published.slug}`} target="_blank" rel="noopener">{t.view}</a>
             </Button>
           )}
-          {(status === 'review' || status === 'approved' || status === 'archived') && (
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void act((s) => api.sendBack(s.article.id, s.etag))}>{t.returnDraft}</Button>
+          {status !== 'draft' && may('return') && (stored?.author === session.name || status === 'archived'
+            ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => void act((s) => api.sendBack(s.article.id, s.etag))}>{t.returnDraft}</Button>
+            : <Button variant="ghost" size="sm" disabled={busy} aria-expanded={panel === 'changes'} onClick={() => open('changes')}>{t.requestChanges}</Button>)}
+          {status === 'draft' && may('submit') && <Button variant={admin ? 'ghost' : 'default'} size="sm" disabled={busy} onClick={() => void act((s) => api.submit(s.article.id, s.etag))}>{t.submit}</Button>}
+          {reviewing && <Button size="sm" disabled={busy || (checkSources && !confirmed)} onClick={() => void act(async (s) => (await approve(s)) ?? undefined)}>{t.approve}</Button>}
+          {((status === 'draft' && admin) || (status === 'approved' && may('publish'))) && (
+            <Button size="sm" disabled={busy || (checkSources && !confirmed)} onClick={() => void publish('publish')}>{t.publish}</Button>
           )}
-          {status === 'draft' && <Button size="sm" disabled={busy} onClick={() => void act((s) => api.submit(s.article.id, s.etag))}>{t.submit}</Button>}
-          {status === 'review' && (
-            <Button size="sm" disabled={busy || (article.sources.length > 0 && !confirmed)}
-              onClick={() => void act((s) => api.approve(s.article.id, s.etag, s.contentHash, confirmed)).then(() => setConfirmed(false))}>
-              {t.approve}
-            </Button>
-          )}
-          {status === 'approved' && <Button size="sm" disabled={busy} onClick={() => void publish('publish')}>{t.publish}</Button>}
         </div>
       </div>
 
@@ -200,8 +223,16 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
       )}
       {job && <JobNotice job={job} onChange={updateJob} />}
       {!job && stored?.lastError && <Notice tone="error">{t.failed}: {explain(locale, stored.lastError)}</Notice>}
-      {status === 'review' && article.sources.length > 0 && (
+      {stored?.reviewNote && status === 'draft' && <Notice>{t.changesRequested}: {stored.reviewNote}</Notice>}
+      {panel === 'changes' && (
+        <form className="changes" onSubmit={(e) => { e.preventDefault(); void act((s) => api.sendBack(s.article.id, s.etag, note)).then(() => { setPanel(null); setNote(''); }); }}>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} aria-label={t.changesNote} placeholder={t.changesNote} maxLength={1000} rows={2} autoFocus />
+          <Button type="submit" size="sm" disabled={busy}>{t.send}</Button>
+        </form>
+      )}
+      {checkSources && (
         <Notice>
+          {askSources && <span>{t.confirmFirst}</span>}
           <label className="check"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} /> {t.confirmSources}</label>
           {article.sources.map((s) => <a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a>)}
         </Notice>
@@ -217,16 +248,17 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
       {panel === 'history' && stored && (
         <HistoryPanel
           stored={stored} onClose={() => setPanel(null)}
-          onRestore={(key) => void act((s) => api.restore(s.article.id, s.etag, key).then((next) => { doc.accept(next, true); setPanel(null); }))}
+          onRestore={(revision) => void act((s) => api.restore(s.article.id, s.etag, revision).then((next) => { doc.accept(next, true); setPanel(null); }))}
         />
       )}
       {(panel === 'library' || panel === 'cover') && library && (
         <section className="panel" aria-label={t.library}>
           <div className="panel-head"><h2>{t.library}</h2><IconButton name="close" label={t.close} onClick={() => setPanel(null)} /></div>
           <MediaGrid
-            items={library.items.filter((m) => !m.trashedAt && m.purpose !== 'thumbnail' && (panel === 'library' || m.kind === 'image'))}
+            items={library.items}
             onPick={(m) => { place(m, m.alt, panel === 'cover'); setPanel(null); }}
           />
+          <Pager page={libraryPage} more={library.more} onPage={(page) => loadLibrary(panel, page)} />
         </section>
       )}
 
@@ -243,7 +275,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
             }}
           />
           <textarea className="summary-input" rows={2} aria-label={t.description} placeholder={t.description} value={article.description} maxLength={320} onChange={(e) => edit({ description: e.target.value })} />
-          <Details article={article} stored={stored} siblings={siblings} edit={edit} onCoverFile={(f) => uploads.add(f, 'cover')} onCoverLibrary={() => open('cover')} onError={doc.setError} />
+          <Details article={article} stored={stored} edit={edit} onCoverFile={(f) => uploads.add(f, 'cover')} onCoverLibrary={() => open('cover')} onError={doc.setError} />
           <div className="format" role="toolbar" aria-label={t.body}>
             <IconButton name="heading" label={t.heading} onClick={() => insert('## ', '', true)} />
             <IconButton name="bold" label={t.bold + ' (⌘B)'} onClick={() => insert('**', '**')} />
@@ -276,9 +308,9 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
 
       {stored && status !== 'publishing' && (
         <p className="editor-end">
-          {stored.published
-            ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => confirm(t.confirmArchive) && void publish('archive')}>{t.archive}</Button>
-            : <Button variant="ghost" size="sm" disabled={busy} onClick={() => confirm(t.confirmDelete) && void act(async (s) => { await api.remove(s.article.id, s.etag); navigate('/admin/news'); })}>{t.deleteDraft}</Button>}
+          <Button variant="ghost" size="sm" asChild><a href={exportFile(article.id)} download>{t.export}</a></Button>
+          {stored.actions.includes('archive') && <Button variant="ghost" size="sm" disabled={busy} onClick={() => confirm(t.confirmArchive) && void publish('archive')}>{t.archive}</Button>}
+          {stored.actions.includes('delete') && <Button variant="ghost" size="sm" disabled={busy} onClick={() => confirm(t.confirmDelete) && void act(async (s) => { await api.remove(s.article.id, s.etag); navigate('/admin/news'); })}>{t.deleteDraft}</Button>}
         </p>
       )}
       {/* Last and sticky: it stays at the bottom of the window, next to wherever the author is writing. */}
@@ -303,10 +335,9 @@ function Preview({ article, body, highlight }: { article: Article; body: string;
   );
 }
 
-function Details({ article, stored, siblings, edit, onCoverFile, onCoverLibrary, onError }: {
+function Details({ article, stored, edit, onCoverFile, onCoverLibrary, onError }: {
   article: Article;
   stored: Stored | null;
-  siblings: ArticleSummary[];
   edit: (change: Partial<Article>) => void;
   onCoverFile: (files: Iterable<File>) => void;
   onCoverLibrary: () => void;
@@ -314,6 +345,7 @@ function Details({ article, stored, siblings, edit, onCoverFile, onCoverLibrary,
 }) {
   const [t, locale] = useCopy();
   const { cover, video, sources, origin } = article;
+  const siblings = stored?.translations ?? [];
   const [tags, setTags] = useState(article.tags.join(', '));
   const [url, setUrl] = useState(video ? 'https://www.youtube.com/watch?v=' + video.id : '');
   const captions = useUploads((media) => {
@@ -327,8 +359,14 @@ function Details({ article, stored, siblings, edit, onCoverFile, onCoverLibrary,
     edit({ sources: sources.map((s, i) => (i === at ? Object.fromEntries(Object.entries({ ...s, ...change }).filter(([, v]) => v !== '' || change.title === v || change.url === v)) as typeof s : s)) });
   return (
     <details className="details" open={open}>
-      <summary>{t.details}<span className="quiet"> {newsCopy[locale].categories[article.category]} · {newsCopy[article.locale].language}{sources.length > 0 && ` · ${t.sources} ${sources.length}`}</span></summary>
+      <summary>{t.details}<span className="quiet"> {article.topic && newsCopy[locale].topics[article.topic] + ' · '}{newsCopy[locale].categories[article.category]} · {newsCopy[article.locale].language}{sources.length > 0 && ` · ${t.sources} ${sources.length}`}</span></summary>
       <div className="fields">
+        <Field label={newsCopy[locale].topic}>
+          <select value={article.topic ?? ''} onChange={(e) => edit({ topic: (e.target.value || undefined) as Article['topic'] })}>
+            <option value="">—</option>
+            {topics.map((c) => <option key={c} value={c}>{newsCopy[locale].topics[c]}</option>)}
+          </select>
+        </Field>
         <Field label={t.category}>
           <select value={article.category} onChange={(e) => edit({ category: e.target.value as Article['category'] })}>
             {categories.map((c) => <option key={c} value={c}>{newsCopy[locale].categories[c]}</option>)}
@@ -338,6 +376,9 @@ function Details({ article, stored, siblings, edit, onCoverFile, onCoverLibrary,
           <select value={article.locale} disabled={Boolean(stored?.published)} onChange={(e) => edit({ locale: e.target.value as NewsLocale })}>
             {newsLocales.map((l) => <option key={l} value={l} disabled={siblings.some((s) => s.locale === l)}>{newsCopy[l].language}</option>)}
           </select>
+        </Field>
+        <Field label={t.author}>
+          <input value={article.author} maxLength={80} onChange={(e) => edit({ author: e.target.value })} onBlur={() => article.author.trim() || edit({ author: 'FrilLab' })} />
         </Field>
         <Field label={t.tags} hint={t.tagsHint}>
           <input value={tags} onChange={(e) => { setTags(e.target.value); edit({ tags: [...new Set(e.target.value.split(',').map(slugify).filter(Boolean))].slice(0, 8) }); }} />

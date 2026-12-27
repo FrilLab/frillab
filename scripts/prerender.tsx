@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
 import { App } from '../src/App';
 import { copy, type Locale } from '../src/content';
-import { buildNews } from './build-news';
+import { buildNews, newsOptions } from './build-news';
 import { escapeAttribute as escape, fillTemplate } from './template';
 
 const out = process.env.SITE_OUT_DIR ?? 'dist';
@@ -37,7 +37,6 @@ for (const locale of ['en', 'ko'] as const satisfies readonly Locale[]) {
 }
 const { articles, drafts } = await buildNews({
   out,
-  content: process.env.NEWS_CONTENT_DIR ?? 'content',
-  mediaBase: process.env.MEDIA_PUBLIC_BASE_URL || '/media',
+  ...newsOptions(process.env),
 });
 console.log(`News: ${articles} published, ${drafts} not published`);
