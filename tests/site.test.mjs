@@ -211,7 +211,20 @@ test('only public repository destinations are published', () => {
       productsSection.indexOf('</li>', productsSection.indexOf('>FrilStudio<')),
     );
     assert.ok(studioRow.includes('>FrilStudio<'));
+    assert.ok(studioRow.includes('aria-hidden="true"'));
+    assert.ok(studioRow.includes('md:min-h-11'));
     assert.equal(linkUrls(studioRow).length, 0);
+    const engineeringStart = html.indexOf('<section id="engineering"');
+    const engineeringEnd = html.indexOf('</section>', engineeringStart);
+    const engineeringSection = html.slice(engineeringStart, engineeringEnd);
+    assert.ok(engineeringSection.includes('class="project-row '));
+    assert.ok(engineeringSection.includes('md:justify-end'));
+    assert.ok(
+      hasUrl(
+        linkUrls(engineeringSection),
+        'https://github.com/FrilLab/Engineering-Standard',
+      ),
+    );
     assert.ok(html.includes('id="workflow-detail"'));
     assert.ok(html.includes('aria-controls="workflow-detail"'));
     assert.ok(!urls.some((url) => isDomain(url.hostname, 'frilab.com')));

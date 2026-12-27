@@ -124,6 +124,42 @@ export function WorkflowExplorer({ locale }: { locale: Locale }) {
   );
 }
 
+export function ProjectRow({
+  project,
+  locale,
+  title,
+  as = 'li',
+}: {
+  project: Project;
+  locale: Locale;
+  title?: string;
+  as?: 'li' | 'div';
+}) {
+  const Tag = as;
+  const hasLinks = Boolean(project.store || project.repository);
+  return (
+    <Tag
+      data-scroll-reveal
+      className="project-row relative grid gap-2 px-3 py-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)_16rem] md:items-center lg:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)_17.5rem]">
+      <h3 className="project-name text-lg font-semibold tracking-tight">
+        {title ?? project.name}
+      </h3>
+      <p className="text-sm leading-relaxed text-muted-foreground">
+        {project.description[locale]}
+      </p>
+      <div
+        aria-hidden={hasLinks ? undefined : true}
+        className={
+          hasLinks
+            ? 'md:flex md:min-h-11 md:items-center md:justify-end'
+            : 'hidden md:block md:min-h-11'
+        }>
+        <ProjectLinks project={project} locale={locale} />
+      </div>
+    </Tag>
+  );
+}
+
 export function ProjectGroup({
   locale,
   category,
@@ -135,20 +171,7 @@ export function ProjectGroup({
   return (
     <ul className="divide-y divide-border border-y border-border">
       {group.map((project) => (
-        <li
-          key={project.id}
-          data-scroll-reveal
-          className="project-row relative grid gap-2 px-3 py-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)_auto] md:items-center">
-          <h3 className="project-name text-lg font-semibold tracking-tight">
-            {project.name}
-          </h3>
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            {project.description[locale]}
-          </p>
-          <div className="md:justify-self-end">
-            <ProjectLinks project={project} locale={locale} />
-          </div>
-        </li>
+        <ProjectRow key={project.id} project={project} locale={locale} />
       ))}
     </ul>
   );
