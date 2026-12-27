@@ -140,6 +140,8 @@ const messages: Record<string, [en: string, ko: string, ja: string]> = {
   'frontmatter.invalid': ['The frontmatter is not valid YAML', 'Frontmatter가 올바른 YAML이 아닙니다', 'Frontmatterが正しいYAMLではありません'],
   'import.not_draft': ['Only drafts can be imported', '초안만 가져올 수 있습니다', '下書きのみ読み込めます'],
   'publish.busy': ['Another publish is in progress', '다른 발행이 진행 중입니다', '別の公開処理が進行中です'],
+  'publish.site_unreachable': ['The public site did not answer', '공개 사이트가 응답하지 않습니다', '公開サイトが応答しません'],
+  'article.locale_changed': ['The language of a published article cannot change', '발행된 글의 언어는 바꿀 수 없습니다', '公開済みの記事の言語は変更できません'],
   'publish.github': ['GitHub did not accept the request', 'GitHub 요청이 실패했습니다', 'GitHubへの要求に失敗しました'],
   'media.unsupported': ['This file type is not supported', '지원하지 않는 파일 형식입니다', '対応していないファイル形式です'],
   'media.corrupt': ['The file is damaged', '손상된 파일입니다', 'ファイルが破損しています'],

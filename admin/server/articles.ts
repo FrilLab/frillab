@@ -74,8 +74,11 @@ export const originKey = (article: Article) =>
 
 function summarize(record: ArticleRecord): ArticleSummary {
   const { id, slug, title, category, locale, translationKey, status, aliases } = record.article;
+  const live = record.published?.slug;
   return {
-    id, slug, title, category, locale, translationKey, status, aliases,
+    id, slug, title, category, locale, translationKey, status,
+    // The public address stays taken while a draft with another slug is pending.
+    aliases: live && live !== slug && !aliases.includes(live) ? [...aliases, live] : aliases,
     savedAt: record.savedAt,
     live: record.published !== null,
     failed: record.lastError !== null,
@@ -204,6 +207,7 @@ export class ArticleService {
     if (current.etag !== etag) throw new ApiError(409, 'article.conflict');
     const doc = this.check(input, body);
     if (doc.article.id !== id) throw new ApiError(422, 'article.id_changed');
+    if (current.published && doc.article.locale !== current.article.locale) throw new ApiError(422, 'article.locale_changed');
     const at = this.now().toISOString();
     const article: Article = {
       ...doc.article,

@@ -144,6 +144,31 @@ test('editing a published article leaves the public version alone until republis
   assert.equal((await get(h, doc.article.id)).article.status, 'published', 'a withdrawn article can return unchanged');
 });
 
+test('a public address stays reserved while a draft renames it', async () => {
+  const h = await harness();
+  const a = await approved(h, { slug: 'first', title: 'A' });
+  const job = (await publish(h, [a.article.id])).data;
+  h.publisher.state = { state: 'ready' };
+  await refresh(h, job.id);
+  const live = await get(h, a.article.id);
+  const path = '/articles/' + a.article.id;
+  const renamed = await h.call('PUT', path, { etag: live.etag, body: { article: { ...live.article, slug: 'second' }, body: 'Text' } });
+  assert.equal(renamed.status, 200);
+  const b = (await h.call('POST', '/articles', { body: { article: article({ id: 'b', translationKey: 'b', slug: 'first', title: 'B' }), body: 'Text' } })).data;
+  const review = (await h.call('POST', '/articles/b/submit', { etag: b.etag, body: {} })).data;
+  assert.equal(review.article.status, 'draft');
+  assert.ok(review.validation.issues.some((i: { code: string }) => i.code === 'slug.conflict'));
+  const moved = await h.call('PUT', path, { etag: renamed.data.etag, body: { article: { ...live.article, locale: 'ko' }, body: 'Text' } });
+  assert.equal(moved.data.error.code, 'article.locale_changed');
+});
+
+test('an unreachable site never confirms a withdrawal', async () => {
+  for (const answer of [new Response('', { status: 503 }), new Response('<html>'), Response.json({})]) {
+    const publisher = new GitHubPublisher({ repository: 'o/r', token: 't', branch: 'main', siteUrl: 'https://frillab.com', requiredChecks: [], fetch: async () => answer });
+    await assert.rejects(publisher.live(), { code: 'publish.site_unreachable' });
+  }
+});
+
 /** Just enough of the GitHub REST API to check what is sent and when. */
 function fakeGitHub() {
   const log: { method: string; path: string; body: Record<string, unknown> | null }[] = [];
