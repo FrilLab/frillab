@@ -13,6 +13,7 @@ export type Project = {
   category: Category;
   description: Localized;
   repository?: string;
+  webStore?: string;
 };
 const github = 'https://github.com/FrilLab/';
 function project(
@@ -21,6 +22,7 @@ function project(
   category: Category,
   en: string,
   ko: string,
+  extra?: Pick<Project, 'webStore'>,
 ): Project {
   return {
     id,
@@ -28,6 +30,7 @@ function project(
     category,
     description: { en, ko },
     repository: github + id,
+    ...extra,
   };
 }
 // Public disclosure allowlist. Never derive repository URLs for private products.
@@ -80,8 +83,12 @@ export const projects: Project[] = [
     'frillens',
     'FrilLens',
     'tools',
-    'Frontend rendering resource inspector scaffold; capture is planned.',
-    '프론트엔드 렌더링 리소스 검사 도구의 초기 구현. 캡처 기능은 계획 중.',
+    'Discover, inspect and export web assets and rendering resources locally.',
+    '웹 에셋과 렌더링 리소스를 로컬에서 탐색·검사·내보내기.',
+    {
+      webStore:
+        'https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn',
+    },
   ),
   project(
     'frilsub',
@@ -89,6 +96,10 @@ export const projects: Project[] = [
     'tools',
     'Detect, extract and edit web video subtitles locally.',
     '웹 영상 자막을 로컬에서 탐색·추출·편집.',
+    {
+      webStore:
+        'https://chromewebstore.google.com/detail/frilsub/nnakjafaekccmdndoalljpedkmcmkhfe',
+    },
   ),
   project(
     'frilvault',
@@ -155,9 +166,11 @@ export function getProject(id: string): Project {
 export const directoryCopy = {
   en: {
     github: 'GitHub',
+    webStore: 'Chrome Web Store',
   },
   ko: {
     github: 'GitHub',
+    webStore: 'Chrome 웹 스토어',
   },
 } satisfies Record<Locale, Record<string, string>>;
 

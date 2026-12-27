@@ -31,15 +31,36 @@ export function ProjectLinks({
   locale: Locale;
 }) {
   const t = directoryCopy[locale];
-  if (!project.repository) return null;
+  const links = [
+    project.webStore ? { href: project.webStore, label: t.webStore } : null,
+    project.repository ? { href: project.repository, label: t.github } : null,
+  ].filter((item): item is { href: string; label: string } => item !== null);
+  if (links.length === 0) return null;
+  if (links.length === 1) {
+    const [{ href, label }] = links;
+    return (
+      <a
+        href={href}
+        aria-label={project.name + ' — ' + label}
+        className="project-link relative z-10 inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap text-sm font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current">
+        {label}
+        <Arrow />
+      </a>
+    );
+  }
   return (
-    <a
-      href={project.repository}
-      aria-label={project.name + ' — ' + t.github}
-      className="project-link relative z-10 inline-flex min-h-11 items-center gap-1.5 text-sm font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current">
-      {t.github}
-      <Arrow />
-    </a>
+    <div className="relative z-10 flex flex-wrap items-center gap-x-4 gap-y-1 md:justify-end">
+      {links.map(({ href, label }) => (
+        <a
+          key={href}
+          href={href}
+          aria-label={project.name + ' — ' + label}
+          className="project-link inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap text-sm font-medium underline decoration-current/40 underline-offset-4 hover:decoration-current">
+          {label}
+          <Arrow />
+        </a>
+      ))}
+    </div>
   );
 }
 

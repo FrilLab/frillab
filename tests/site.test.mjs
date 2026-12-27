@@ -216,6 +216,52 @@ test('only public repository destinations are published', () => {
     assert.ok(html.includes('aria-controls="workflow-detail"'));
     assert.ok(!urls.some((url) => isDomain(url.hostname, 'frilab.com')));
   }
+  for (const [path, storeLabel] of [
+    ['dist/index.html', 'Chrome Web Store'],
+    ['dist/ko.html', 'Chrome 웹 스토어'],
+  ]) {
+    const html = read(path);
+    const toolsStart = html.indexOf('<section id="tools"');
+    const toolsEnd = html.indexOf('</section>', toolsStart);
+    const toolsSection = html.slice(toolsStart, toolsEnd);
+    const rowFor = (name) => {
+      const nameIndex = toolsSection.indexOf('>' + name + '<');
+      assert.ok(nameIndex >= 0, name);
+      return toolsSection.slice(
+        toolsSection.lastIndexOf('<li', nameIndex),
+        toolsSection.indexOf('</li>', nameIndex),
+      );
+    };
+    for (const [name, repo, storeUrl] of [
+      [
+        'FrilLens',
+        'https://github.com/FrilLab/frillens',
+        'https://chromewebstore.google.com/detail/jhjcpojifknlphdkfehdmjlbejgfpdkn',
+      ],
+      [
+        'FrilSub',
+        'https://github.com/FrilLab/frilsub',
+        'https://chromewebstore.google.com/detail/frilsub/nnakjafaekccmdndoalljpedkmcmkhfe',
+      ],
+    ]) {
+      const row = rowFor(name);
+      const rowUrls = linkUrls(row);
+      assert.ok(hasUrl(rowUrls, storeUrl), name + ' webStore');
+      assert.ok(hasUrl(rowUrls, repo), name + ' repo');
+      assert.ok(
+        row.includes('aria-label="' + name + ' — ' + storeLabel + '"'),
+        name + ' store aria-label',
+      );
+      assert.ok(row.includes('>' + storeLabel + '<'), name + ' store label');
+    }
+    for (const name of ['FrilVault', 'DustFril', 'Frilume']) {
+      const rowUrls = linkUrls(rowFor(name));
+      assert.ok(
+        !rowUrls.some((url) => url.hostname === 'chromewebstore.google.com'),
+        name + ' should not link Chrome Web Store',
+      );
+    }
+  }
   for (const path of ['dist/index.html', 'dist/ko.html']) {
     assert.ok(!read(path).includes('Website planned'));
     assert.ok(!read(path).includes('웹사이트 준비 중'));
