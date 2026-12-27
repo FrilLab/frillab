@@ -11,6 +11,8 @@ Browser → Cloudflare edge → static assets in dist/
 - public/_headers defines security headers and immutable caching for hashed assets.
 - Unknown URLs return 404, not an SPA fallback.
 - No runtime Worker script, authentication, API, database, R2 or analytics.
+- This repository contains only the website. Asset production, resource installation, video rendering and news automation belong elsewhere; see [project responsibilities](ECOSYSTEM.md#project-responsibilities).
+- Editorial content is planned but not implemented; see the [roadmap](ROADMAP.md).
 
 Add a project only when public disclosure is approved. Publish verified public GitHub links only; leave FrilStudio unlinked and add service website destinations individually after deployment and reachability are verified. Keep private implementation and credentials out of the static bundle. For interactive features, prefer native HTML or small React components; add new dependencies only when justified.
 

@@ -32,6 +32,7 @@ See [deployment](docs/DEPLOYMENT.md). The production domain is a target, not a c
 - [Design principles](DESIGN.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Ecosystem portal and project boundaries](docs/ECOSYSTEM.md)
+- [Roadmap](docs/ROADMAP.md)
 - [Deployment](docs/DEPLOYMENT.md)
 - [Contribution policy](https://github.com/FrilLab/.github/blob/main/CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
