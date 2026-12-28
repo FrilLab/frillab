@@ -298,10 +298,19 @@ test('withdrawing and deleting are separate steps', async () => {
 });
 
 test('an unreachable site never confirms a withdrawal', async () => {
-  for (const answer of [new Response('', { status: 503 }), new Response('<html>'), Response.json({})]) {
+  for (const answer of [
+    new Response('', { status: 503 }),
+    new Response('<html>'),
+    Response.json({}),
+    Response.json({ articles: [{}] }),
+    Response.json({ articles: [{ id: 'a', contentHash: 'invalid' }] }),
+    Response.json({ articles: [{ id: 'a', contentHash: 'a'.repeat(64) }, { id: 'a', contentHash: 'b'.repeat(64) }] }),
+  ]) {
     const publisher = new GitHubPublisher({ repository: 'o/r', token: 't', branch: 'main', siteUrl: 'https://frillab.com', requiredChecks: [], fetch: async () => answer });
     await assert.rejects(publisher.live(), { code: 'publish.site_unreachable' });
   }
+  const empty = new GitHubPublisher({ repository: 'o/r', token: 't', branch: 'main', siteUrl: 'https://frillab.com', requiredChecks: [], fetch: async () => Response.json({ articles: [] }) });
+  assert.deepEqual(await empty.live(), {}, 'a valid empty manifest still confirms withdrawal');
 });
 
 /** Just enough of the GitHub REST API to check what is sent and when. */
@@ -311,11 +320,12 @@ function fakeGitHub() {
   const checks = [{ name: 'validate', status: 'in_progress', conclusion: null as string | null }, { name: 'dependency-review', status: 'completed', conclusion: 'success' }];
   const fetcher = (async (input: string, init: RequestInit = {}) => {
     const url = new URL(input);
-    if (url.hostname === 'frillab.com') return Response.json({ articles: [{ id: 'a', contentHash: 'h' }] });
+    if (url.hostname === 'frillab.com') return Response.json({ articles: [{ id: 'a', contentHash: 'a'.repeat(64) }] });
     const path = url.pathname.replace('/repos/o/r', '');
     const method = init.method ?? 'GET';
     log.push({ method, path, body: init.body ? JSON.parse(String(init.body)) : null });
     assert.equal(new Headers(init.headers).get('authorization'), 'Bearer token');
+    if (init.body) assert.equal(new Headers(init.headers).get('content-type'), 'application/json');
     const route = method + ' ' + path;
     if (route === 'GET /git/ref/heads/main') return Response.json({ object: { sha: 'base' } });
     if (route === 'GET /git/commits/base') return Response.json({ tree: { sha: 'tree' } });
@@ -353,7 +363,7 @@ test('GitHub publishing merges only after every required check passes', async ()
   const merge = log.find((l) => l.path === '/pulls/7/merge')!;
   assert.deepEqual([merge.body!.merge_method, merge.body!.sha], ['squash', 'head']);
   assert.deepEqual(await publisher.poll(ref), { state: 'released' });
-  assert.deepEqual(await publisher.live(), { a: 'h' });
+  assert.deepEqual(await publisher.live(), { a: 'a'.repeat(64) });
 });
 
 test('GitHub publishing gives up on failed checks, conflicts and closed pull requests', async () => {

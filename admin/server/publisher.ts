@@ -1,3 +1,5 @@
+import { ApiError } from './errors';
+
 /** Path → content, or null to delete. Paths are always generated under content/. */
 export type FileChanges = Record<string, string | null>;
 export type RemoteState =
@@ -21,12 +23,18 @@ export interface Publisher {
   live(): Promise<Record<string, string>>;
 }
 
+/** An invalid or incomplete response must never be treated as an empty site. */
 export function parseManifest(value: unknown): Record<string, string> {
   const articles = (value as { articles?: unknown } | null)?.articles;
-  if (!Array.isArray(articles)) return {};
-  return Object.fromEntries(
-    articles
-      .filter((item) => typeof item?.id === 'string' && typeof item?.contentHash === 'string')
-      .map((item) => [item.id, item.contentHash]),
-  );
+  if (!Array.isArray(articles)) throw new ApiError(502, 'publish.site_unreachable');
+  const entries = new Map<string, string>();
+  for (const item of articles) {
+    if (
+      typeof item?.id !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item.id) || item.id.length > 96 ||
+      typeof item.contentHash !== 'string' || !/^[0-9a-f]{64}$/.test(item.contentHash) ||
+      entries.has(item.id)
+    ) throw new ApiError(502, 'publish.site_unreachable');
+    entries.set(item.id, item.contentHash);
+  }
+  return Object.fromEntries(entries);
 }
