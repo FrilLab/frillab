@@ -2,69 +2,23 @@ import { useCallback, useDeferredValue, useEffect, useRef, useState } from 'reac
 import { Button } from '../../src/components/ui/button';
 import { newsCopy } from '../../src/news/copy';
 import { categories, statuses, topics } from '../../news/schema';
-import { api, type ArticleSummary, type Page, type PublishJob, RequestError } from './api';
-import { explain, jobNames, statusNames } from './copy';
+import { api, type ArticleSummary, type Page, type Publication, RequestError } from './api';
+import { explain, statusNames } from './copy';
 import { FileDrop, isMarkdown } from './file-drop';
 import { forgetBackup } from './use-document';
 import { formatTime, IconButton, Link, navigate, Notice, Pager, useCopy, useSession, useTitle } from './ui';
 
-const POLL_MS = 5_000;
 /** What to fix comes first; codes without a list explain themselves. */
 const reason = (e: RequestError) => e.issues.map((i) => [i.path, i.detail].filter(Boolean).join(' ')).join('; ') || e.detail;
-const isRunning = (job: PublishJob) => job.state !== 'done' && job.state !== 'failed';
-
-/** Advances a running publish job while anything on screen depends on it. */
-export function useJob(job: PublishJob | null, onChange: (job: PublishJob) => void) {
-  const latest = useRef(onChange);
-  useEffect(() => {
-    latest.current = onChange;
-  });
-  const id = job && isRunning(job) ? job.id : null;
-  useEffect(() => {
-    if (!id) return;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = async () => {
-      try {
-        const next = await api.refreshJob(id);
-        if (!stopped) latest.current(next);
-      } catch {
-        // Temporary: the next tick asks again.
-      }
-      if (!stopped) timer = setTimeout(tick, POLL_MS);
-    };
-    timer = setTimeout(tick, 800);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [id]);
-}
-
-export function JobNotice({ job, onChange }: { job: PublishJob; onChange: (job: PublishJob) => void }) {
-  const [t, locale] = useCopy();
-  const { role } = useSession();
-  if (job.state === 'done') return null;
-  const withdrawing = job.items.some((i) => i.action === 'archive');
-  return (
-    <Notice tone={job.state === 'failed' ? 'error' : 'info'}>
-      <span>
-        {job.items.map((i) => i.title).join(', ')} · {job.state === 'failed' ? `${t.failed}: ${explain(locale, job.error ?? 'server.error')}` : jobNames[locale][job.state]}
-        {withdrawing && isRunning(job) && ` ${t.stillPublic}`}
-      </span>
-      {job.url && <a href={job.url} target="_blank" rel="noopener noreferrer">{t.pullRequest}</a>}
-      {job.state === 'checking' && role !== 'author' && <Button variant="link" size="sm" onClick={() => void api.cancelJob(job.id).then(onChange, () => {})}>{t.cancel}</Button>}
-    </Notice>
-  );
-}
-
 export function Dashboard() {
   const [t, locale] = useCopy();
   useTitle(t.articles);
   const { role } = useSession();
   const [list, setList] = useState<Page<ArticleSummary> | null>(null);
   const [approved, setApproved] = useState<string[]>([]);
-  const [job, setJob] = useState<PublishJob | null>(null);
+  /** Old copies may still be shown for some minutes. */
+  const [late, setLate] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<RequestError | null>(null);
   const [refused, setRefused] = useState<{ name: string; error: RequestError }[]>([]);
   // Kept in the address, so going back from an article returns to the same list.
@@ -82,7 +36,6 @@ export function Dashboard() {
       if (turn !== latest.current) return;
       setList(data);
       setApproved(data.approved);
-      setJob((old) => data.job ?? old);
     }, (e: RequestError) => turn === latest.current && setError(e));
   }, [query]);
   useEffect(() => {
@@ -91,11 +44,6 @@ export function Dashboard() {
     const timer = setTimeout(() => void load(), 200);
     return () => clearTimeout(timer);
   }, [load, query]);
-  const update = (next: PublishJob) => {
-    setJob(next);
-    if (next.state === 'done' || next.state === 'failed') void load();
-  };
-  useJob(job, update);
 
   /** One file opens as a draft. Of several, such as translations, the good ones are kept and the rest explained. */
   const importFiles = async (files: File[]) => {
@@ -113,16 +61,17 @@ export function Dashboard() {
     setRefused(failures);
     if (id) void load();
   };
+  const run = (task: Promise<Publication>) => {
+    setError(null);
+    setBusy(true);
+    void task.then((done) => { setLate(!done.fresh); return load(); }, setError).finally(() => setBusy(false));
+  };
   const remove = (article: ArticleSummary) => {
     const live = article.removal === 'withdraw';
     if (!confirm(`${article.title || t.untitled}\n\n${live ? t.confirmDeleteLive : t.confirmDelete}`)) return;
     setError(null);
-    if (live) return void api.publish([article.id], 'delete', crypto.randomUUID()).then((next) => { setJob(next); void load(); }, setError);
+    if (live) return run(api.publish([article.id], 'delete'));
     api.removeLatest(article.id).then(() => { forgetBackup(article.id); void load(); }, setError);
-  };
-  const publish = () => {
-    setError(null);
-    api.publish(approved, 'publish', crypto.randomUUID()).then((next) => { setJob(next); void load(); }, setError);
   };
   return (
     <>
@@ -137,8 +86,8 @@ export function Dashboard() {
               <input type="file" multiple accept=".md,.markdown,text/markdown" className="sr-only" onChange={(e) => { void importFiles([...(e.target.files ?? [])]); e.target.value = ''; }} />
             </label>
           </Button>
-          {approved.length > 0 && !(job && isRunning(job)) && (
-            <Button variant="outline" onClick={publish}>{t.publishAll} ({approved.length})</Button>
+          {approved.length > 0 && (
+            <Button variant="outline" disabled={busy} onClick={() => run(api.publish(approved, 'publish'))}>{t.publishAll} ({approved.length})</Button>
           )}
           <Button asChild><Link href="/admin/news/new">{t.create}</Link></Button>
         </div>
@@ -170,7 +119,7 @@ export function Dashboard() {
           <IconButton name="close" label={t.close} onClick={() => setRefused([])} />
         </Notice>
       )}
-      {job && <JobNotice job={job} onChange={update} />}
+      {late && <Notice><span>{t.cacheLate}</span><IconButton name="close" label={t.close} onClick={() => setLate(false)} /></Notice>}
       {!list ? !error && <p className="quiet">{t.loading}</p> : list.items.length ? (
         <ul className="article-list">
           {list.items.map((a) => (
@@ -178,8 +127,8 @@ export function Dashboard() {
               <Link href={'/admin/news/' + a.id}>{a.title || t.untitled}</Link>
               <span>{a.locale.toUpperCase()}</span>
               <span>{a.topic && newsCopy[locale].topics[a.topic] + ' · '}{newsCopy[locale].categories[a.category]}</span>
-              <span data-status={a.failed ? 'failed' : a.status}>
-                {statusNames[locale][a.status]}{a.live && a.status !== 'published' && ` · ${t.live}`}{a.failed && ` · ${t.failed}`}
+              <span data-status={a.status}>
+                {statusNames[locale][a.status]}{a.live && a.status !== 'published' && ` · ${t.live}`}
               </span>
               {role !== 'author' && <span className="article-author">{a.author}</span>}
               <time dateTime={a.savedAt}>{formatTime(a.savedAt, locale)}</time>

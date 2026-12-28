@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 const read = (path) => readFileSync(path, 'utf8');
 
 // Extract actual href attributes from the controlled React-generated HTML.
@@ -70,20 +70,6 @@ test('redirect destinations are fixed HTTPS URLs on approved hosts', () => {
   const paths = new Set();
   for (const line of read('dist/_redirects').trim().split('\n')) {
     const [path, destination, status] = line.split(/\s+/);
-    // Renamed articles redirect permanently, and only within the same news section.
-    const renamed = /^((?:\/(?:ko|ja))?\/news)\/[a-z0-9-]+$/.exec(path);
-    if (renamed) {
-      assert.match(destination.slice(renamed[1].length), /^\/[a-z0-9-]+$/);
-      assert.ok(destination.startsWith(renamed[1] + '/'));
-      assert.equal(status, '301');
-      continue;
-    }
-    // The feed moved once. It stays in its language too.
-    const feed = /^((?:\/(?:ko|ja))?\/news)\/rss\.xml$/.exec(path);
-    if (feed) {
-      assert.deepEqual([destination, status], [feed[1] + '/feed.xml', '301']);
-      continue;
-    }
     assert.match(path, /^\/[a-z-]+$/);
     assert.ok(!paths.has(path));
     paths.add(path);
@@ -96,6 +82,9 @@ test('redirect destinations are fixed HTTPS URLs on approved hosts', () => {
     assert.equal(status, '302');
   }
   assert.ok(!paths.has('/studio'));
+});
+test('News is not part of the static site', () => {
+  for (const path of ['dist/news.html', 'dist/news', 'dist/ko/news.html', 'dist/ja', 'dist/src']) assert.equal(existsSync(path), false, path);
 });
 test('security headers, sitemap and real 404 are included', () => {
   assert.ok(read('dist/_headers').includes("frame-ancestors 'none'"));

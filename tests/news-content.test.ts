@@ -160,8 +160,7 @@ test('validation compares an article with its neighbours', () => {
 test('publishing is reachable only through approval', () => {
   assert.deepEqual(statuses.filter((s) => next(s, 'publish')), ['approved']);
   assert.deepEqual(statuses.filter((s) => next(s, 'approve')), ['draft', 'review']);
-  assert.deepEqual(statuses.filter((s) => !next(s, 'edit')), ['publishing']);
-  assert.equal(next('publishing', 'failed'), 'approved');
+  assert.deepEqual(statuses.filter((s) => next(s, 'edit') !== 'draft'), [], 'every edit needs a new review');
 });
 
 test('the note about AI is shown unless someone turned it off', async () => {

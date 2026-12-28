@@ -23,7 +23,7 @@ const fresh = async () => {
 
 describe('the Markdown source view', () => {
   before(async () => {
-    t = await open({ site: false });
+    t = await open();
     await t.signIn();
     t.watch(t.page);
   });

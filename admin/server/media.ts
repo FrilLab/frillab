@@ -3,6 +3,7 @@ import { type Purpose, purposes, TRASH_GRACE_MS, UPLOAD_MAX_BYTES } from '../../
 import { enforcePolicy, mediaIdFor } from '../../news/media/record';
 import { mediaIdPattern, type MediaManifest } from '../../news/schema';
 import { audit, type Database, paged, type Statement, violates } from './db';
+import { EDGE, mediaTag } from './edge';
 import { ApiError } from './errors';
 import type { ObjectStore } from './storage';
 import { type Identity, seesAll } from './users';
@@ -22,7 +23,7 @@ export type MediaRecord = {
   thumb?: string;
   sourceBytes: number;
   createdAt: string;
-  /** Set only while a released article uses it. */
+  /** Set only while a public article uses it. */
   public: boolean;
   trashedAt: string | null;
 };
@@ -255,7 +256,7 @@ export class MediaService {
     }
   }
 
-  /** Build-time facts about each file the revisions use, with thumbnails included. */
+  /** Facts about each file the revisions use, with thumbnails included. */
   async manifests(revisions: string[]): Promise<MediaManifest[]> {
     const { results } = await this.db
       .prepare(
@@ -270,19 +271,19 @@ export class MediaService {
       ...(kind === 'document' || kind === 'caption' ? { name } : {}),
     }));
   }
-  /** Opens every file of a publication, moments before its pages go live. */
-  expose(publication: string): Statement {
-    const revisions = "SELECT revision_id FROM publication_items WHERE publication_id = ?1 AND action = 'publish'";
+  /** Opens every file of these revisions, in the transaction that makes them public. */
+  expose(revisions: string[]): Statement {
+    const list = 'SELECT value FROM json_each(?1)';
     return this.db
       .prepare(
-        `UPDATE media SET public = 1 WHERE id IN (SELECT media_id FROM revision_media WHERE revision_id IN (${revisions}))
-           OR id IN (SELECT c.thumb FROM media c JOIN revision_media rm ON rm.media_id = c.id WHERE rm.revision_id IN (${revisions}))`,
+        `UPDATE media SET public = 1 WHERE id IN (SELECT media_id FROM revision_media WHERE revision_id IN (${list}))
+           OR id IN (SELECT c.thumb FROM media c JOIN revision_media rm ON rm.media_id = c.id WHERE rm.revision_id IN (${list}))`,
       )
-      .bind(publication);
+      .bind(JSON.stringify(revisions));
   }
-  /** Closes every file that no public article uses. */
+  /** Closes every file that no public article uses, and returns their IDs. */
   hideUnused(): Statement {
-    return this.db.prepare(`UPDATE media AS m SET public = 0 WHERE m.public = 1 AND NOT ${LIVE}`);
+    return this.db.prepare(`UPDATE media AS m SET public = 0 WHERE m.public = 1 AND NOT ${LIVE} RETURNING id`);
   }
 
   /**
@@ -298,7 +299,8 @@ export class MediaService {
     const media = view(row);
     const headers = new Headers({
       'content-type': media.contentType,
-      'cache-control': who ? 'private, max-age=600' : 'public, max-age=31536000, s-maxage=300, immutable',
+      'cache-control': who ? 'private, max-age=600' : 'public, max-age=31536000, immutable',
+      ...(who ? {} : { 'cloudflare-cdn-cache-control': EDGE, 'cache-tag': mediaTag(media.id) }),
       etag: `"${media.id}"`,
       'x-content-type-options': 'nosniff',
       'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",

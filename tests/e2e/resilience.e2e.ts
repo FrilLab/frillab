@@ -6,7 +6,7 @@ let t: Awaited<ReturnType<typeof open>>;
 
 describe('no text is lost', () => {
   before(async () => {
-    t = await open({ site: false });
+    t = await open();
     await t.signIn();
     await t.page.goto(t.server.url + '/admin/news/new');
     await t.page.getByLabel('Title', { exact: true }).fill('Resilient');

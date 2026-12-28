@@ -227,8 +227,7 @@ label:has(input[type='file']:focus-visible) {
   border-radius: 50%;
   content: '';
 }
-[data-status='review']::before,
-[data-status='publishing']::before {
+[data-status='review']::before {
   border-color: var(--brand-arrow);
   background: var(--brand-arrow);
 }
@@ -238,10 +237,6 @@ label:has(input[type='file']:focus-visible) {
 [data-status='published']::before {
   border-color: var(--brand-link);
   background: var(--brand-link);
-}
-[data-status='failed']::before {
-  border-color: var(--destructive);
-  background: var(--destructive);
 }
 @media (max-width: 64rem) {
   .article-list li,

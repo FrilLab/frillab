@@ -4,7 +4,7 @@ import { AccessAuthenticator, MemoryRateLimiter } from '../admin/server/auth';
 import { LocalAuthenticator } from '../admin/server/auth-local';
 import { allowedUrl, HttpLinkChecker, isPrivateAddress } from '../admin/server/links';
 import { nodeProbe } from '../admin/server/links-node';
-import worker, { misconfigured } from '../admin/server/worker';
+import { misconfigured } from '../admin/server/config';
 import { UserService } from '../admin/server/users';
 import { ADMIN_KEY, article, database, harness, markdown, origin, png } from './helpers';
 
@@ -21,7 +21,7 @@ test('every endpoint refuses anonymous requests', async () => {
     ['GET', '/session'], ['GET', '/articles'], ['POST', '/articles'], ['POST', '/articles/import'], ['GET', '/articles/' + saved.article.id],
     ['PUT', '/articles/' + saved.article.id], ['DELETE', '/articles/' + saved.article.id], ['POST', `/articles/${saved.article.id}/approve`],
     ['GET', `/articles/${saved.article.id}/history`], ['POST', '/publish'], ['GET', '/media'], ['POST', '/media'], ['GET', `/media/${media}/file`],
-    ['DELETE', '/media/' + media], ['GET', '/users'], ['POST', '/users'], ['GET', '/publish'], ['GET', '/nothing'],
+    ['DELETE', '/media/' + media], ['GET', '/users'], ['POST', '/users'], ['GET', '/nothing'],
   ]) assert.equal((await h.call(method, path, { as: 'none', ...(method === 'GET' ? {} : { body: {} }) })).status, 401, method + ' ' + path);
 });
 
@@ -88,25 +88,12 @@ test('Cloudflare Access assertions are verified, not trusted', async () => {
 const production = {
   ASSETS: { fetch: async () => new Response('app') }, DB: {}, MEDIA_BUCKET: {}, RATE_LIMITER: {},
   CLOUDFLARE_ACCESS_TEAM_DOMAIN: 'frillab.cloudflareaccess.com', CLOUDFLARE_ACCESS_AUD: 'a'.repeat(64),
-  GITHUB_REPOSITORY: 'FrilLab/frillab', GITHUB_BRANCH: 'main', GITHUB_TOKEN: 'secret-value-of-the-token',
   SITE_URL: 'https://frillab.com', CMS_URL: 'https://cms.frillab.com',
 };
-test('the Worker fails closed on missing, malformed or local settings, and leaks no values', async () => {
+test('missing, malformed or local settings are named, without a GitHub token among them', () => {
   assert.deepEqual(misconfigured(production), []);
   assert.deepEqual(misconfigured({ ...production, DB: undefined, CLOUDFLARE_ACCESS_AUD: 'placeholder', SITE_URL: 'http://frillab.com/' }), ['DB', 'CLOUDFLARE_ACCESS_AUD', 'SITE_URL']);
   assert.deepEqual(misconfigured({ ...production, LOCAL_AUTH: '' }), ['LOCAL_AUTH'], 'test sign-in must not exist in production');
-  const response = await worker.fetch(new Request('https://cms.frillab.com/admin/api/articles'), { ...production, LOCAL_AUTH: '1' } as never, { waitUntil() {} });
-  assert.equal(response.status, 503);
-  assert.doesNotMatch(await response.text(), /secret-value|GITHUB|LOCAL/);
-  await assert.rejects(worker.scheduled(null, {} as never), /config\.invalid/);
-});
-
-test('the admin answers only on its own address, and never without a verified token', async () => {
-  const get = (url: string, headers = {}) => worker.fetch(new Request(url, { headers, redirect: 'manual' }), production as never, { waitUntil() {} });
-  for (const url of ['https://frillab.com/admin/news', 'https://frillab-admin.example.workers.dev/admin/api/articles', 'https://cms.frillab.com.evil.example/admin']) assert.equal((await get(url)).status, 404, url);
-  assert.equal((await get('https://cms.frillab.com/')).headers.get('location'), 'https://cms.frillab.com/admin/news');
-  assert.equal((await get('https://cms.frillab.com/admin/api/articles')).status, 401);
-  assert.equal((await get('https://cms.frillab.com/admin/api/articles', { 'cf-access-authenticated-user-email': 'owner@example.com', cookie: 'frillab_admin=admin.9999999999.' + '0'.repeat(64) })).status, 401);
 });
 
 test('accounts decide access: strangers are refused, invitations bind once, deactivation is immediate', async () => {
@@ -154,7 +141,7 @@ test('roles: an author writes, someone else approves, and only an administrator 
   assert.deepEqual((await h.call('GET', '/articles', { as: 'author' })).data.items.map((a: { id: string }) => a.id), [mine.article.id]);
   for (const [method, target] of [['GET', foreign], ['PUT', foreign], ['DELETE', foreign], ['GET', foreign + '/history'], ['GET', foreign + '/export'], ['POST', foreign + '/submit'], ['POST', foreign + '/return']])
     assert.equal((await h.call(method, target, { as: 'author', etag: other.etag, ...(method === 'GET' ? {} : { body: { article: other.article, body: 'x' } }) })).status, 404, method + ' ' + target);
-  for (const [method, target] of [['GET', '/users'], ['POST', '/users'], ['GET', '/publish'], ['POST', '/publish'], ['POST', path + '/approve']])
+  for (const [method, target] of [['GET', '/users'], ['POST', '/users'], ['POST', '/publish'], ['POST', path + '/approve']])
     assert.equal((await h.call(method, target, { as: 'author', etag: mine.etag, ...(method === 'GET' ? {} : { body: { ids: [mine.article.id], action: 'publish' } }) })).status, 403, method + ' ' + target);
   assert.equal((await h.call('GET', '/users', { as: 'editor' })).status, 403);
 
@@ -173,10 +160,9 @@ test('roles: an author writes, someone else approves, and only an administrator 
   assert.equal(again.reviewNote, null);
   const approved = (await h.call('POST', path + '/approve', { as: 'editor', etag: again.etag, body: { contentHash: again.contentHash } })).data;
   assert.deepEqual([approved.article.status, approved.actions], ['approved', ['return', 'publish']]);
-  assert.equal((await h.call('POST', '/publish', { as: 'editor', body: { ids: [mine.article.id], action: 'publish' } })).status, 202);
+  assert.equal((await h.call('POST', '/publish', { as: 'editor', body: { ids: [mine.article.id], action: 'publish' } })).status, 200);
   const following = (await h.call('GET', path, { as: 'author' })).data;
-  assert.deepEqual([following.job.items.length, following.job.url], [1, null]);
-  assert.equal((await h.call('POST', `/publish/${following.job.id}/refresh`, { as: 'author', body: {} })).status, 200);
+  assert.deepEqual([following.article.status, following.actions], ['published', ['edit']]);
 
   const own = (await h.call('POST', '/articles', { as: 'editor', body: { article: article({ slug: 'own', title: 'Own' }), body: 'Text' } })).data;
   const waiting = (await h.call('POST', `/articles/${own.article.id}/submit`, { as: 'editor', etag: own.etag, body: {} })).data;
@@ -400,7 +386,7 @@ test('uploads are deduplicated, measured and private until released', async () =
   assert.deepEqual([again.status, again.data.duplicate, again.data.media.id], [200, true, id]);
   assert.equal(h.storage.calls.filter((c) => c.startsWith('put media/')).length, writes);
 
-  const hidden = await h.call('GET', '/media/' + id, { as: 'public' });
+  const hidden = await h.read('/media/' + id);
   assert.deepEqual([hidden.status, hidden.headers.get('cache-control')], [404, 'no-store']);
   const own = await h.call('GET', `/media/${id}/file`);
   assert.equal(own.status, 200);

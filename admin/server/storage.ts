@@ -40,6 +40,10 @@ export class ObjectStore {
   loose(key: string): Statement {
     return this.db.prepare('INSERT OR REPLACE INTO loose_objects (key, created_at) VALUES (?, ?)').bind(key, this.now().toISOString());
   }
+  /** Marks every key that `select` finds. Its only parameter is `value`. */
+  looseWhere(select: string, value: string): Statement {
+    return this.db.prepare(`INSERT OR REPLACE INTO loose_objects (key, created_at) SELECT key, ? FROM (${select.replace(/^SELECT (\w+)/, 'SELECT $1 AS key')})`).bind(this.now().toISOString(), value);
+  }
   keep(key: string): Statement {
     return this.db.prepare('DELETE FROM loose_objects WHERE key = ?').bind(key);
   }
@@ -50,6 +54,7 @@ export class ObjectStore {
     const { results } = await this.db
       .prepare(
         `SELECT key, EXISTS (SELECT 1 FROM post_revisions WHERE content_key = key)
+           OR EXISTS (SELECT 1 FROM published_posts WHERE html_key = key)
            OR EXISTS (SELECT 1 FROM media WHERE content_key = key) AS used
          FROM loose_objects WHERE created_at < ? LIMIT ?`,
       )

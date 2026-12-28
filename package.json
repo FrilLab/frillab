@@ -9,9 +9,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && node --import tsx scripts/prerender.tsx",
-    "build:admin": "vite build --config admin/vite.config.ts",
+    "build:admin": "vite build --config admin/vite.config.ts && vite build --config src/news/vite.config.ts",
     "preview": "vite preview",
-    "admin": "npm run build:admin && node --import tsx admin/server/local.ts",
+    "admin": "npm run build && npm run build:admin && node --import tsx admin/server/local.ts",
+    "admin:dev": "npm run build && npm run build:admin && node --watch --import tsx admin/server/local.ts --dev",
     "schema": "node --import tsx scripts/write-schema.ts",
     "lint": "oxlint src news admin scripts tests vite.config.ts",
     "typecheck": "tsc --noEmit",
@@ -21,6 +22,7 @@
     "deploy": "wrangler deploy",
     "deploy:dry-run": "wrangler deploy --dry-run",
     "migrate:admin": "wrangler d1 migrations apply DB --remote --config admin/wrangler.jsonc",
+    "import:news": "node --import tsx scripts/import-news.ts",
     "deploy:admin": "npm run build:admin && wrangler deploy --config admin/wrangler.jsonc",
     "deploy:admin:dry-run": "wrangler deploy --config admin/wrangler.jsonc --dry-run",
     "audit:security": "npm audit --audit-level=high"

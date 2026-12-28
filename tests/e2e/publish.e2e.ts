@@ -65,6 +65,11 @@ describe('publishing in a browser', () => {
     t.watch(reader);
     await reader.goto(t.server.url + '/news');
     await t.shot('list', reader);
+    await reader.getByRole('searchbox').fill('flow browser');
+    await reader.locator('[data-results] a').filter({ hasText: 'Browser flow works' }).waitFor();
+    await reader.getByRole('searchbox').fill('nothing like this');
+    await reader.locator('[data-results] a').waitFor({ state: 'detached' });
+    await reader.getByRole('searchbox').fill('');
     await reader.getByRole('link', { name: 'Browser flow works' }).click();
     await reader.getByRole('heading', { level: 1, name: 'Browser flow works' }).waitFor();
     assert.equal(await reader.getByText('Drafted with AI assistance').count(), 0, 'the note was turned off');
@@ -100,7 +105,7 @@ describe('publishing in a browser', () => {
     t.watch(p);
     p.setDefaultTimeout(6_000);
     const id = await t.page.locator('.article-list a').first().getAttribute('href');
-    for (const [name, path] of [['list', '/news'], ['article', '/news/browser-flow-works'], ['ja', '/ja/news'], ['dashboard', '/admin/news'], ['editor', id!], ['media', '/admin/media'], ['publications', '/admin/publications'], ['users', '/admin/users']]) {
+    for (const [name, path] of [['list', '/news'], ['article', '/news/browser-flow-works'], ['ja', '/ja/news'], ['dashboard', '/admin/news'], ['editor', id!], ['media', '/admin/media'], ['users', '/admin/users']]) {
       await p.goto(t.server.url + path);
       await p.locator('h1, .body-input').first().waitFor();
       const overflow = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -129,14 +134,10 @@ describe('publishing in a browser', () => {
       void dialog.accept();
     });
     await t.page.getByRole('button', { name: 'Withdraw' }).click();
-    await t.page.getByText('Readers can still see the page until this finishes.').waitFor();
     await t.page.locator('[data-status="archived"]').waitFor({ timeout: 60_000 });
-    assert.match(question, /until the site is rebuilt/);
+    assert.match(question, /The text is kept/);
     assert.equal((await t.context.request.get(t.server.url + '/news/browser-flow-works')).status(), 404);
     assert.match(await bodyOf(t.page).inputValue(), /^Intro\./);
-    await t.page.getByRole('link', { name: 'Publishing' }).click();
-    await t.page.locator('.record-list li').nth(1).waitFor();
-    await t.shot('publications');
   });
 
   test('a public article is deleted from the list, and leaves the site first', async () => {

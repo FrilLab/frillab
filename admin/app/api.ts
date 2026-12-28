@@ -2,13 +2,12 @@ import type { Issue } from '../../news/document';
 import type { Article } from '../../news/schema';
 import type { Purpose } from '../../news/media/policy';
 import type { Session } from '../server/app';
-import type { ArticleSummary, AuditEvent, Revision, RevisionInfo, Stored as StoredArticle } from '../server/articles';
+import type { ArticleSummary, AuditEvent, Revision, RevisionInfo, Stored } from '../server/articles';
 import type { MediaFilter, MediaRecord, MediaUsage } from '../server/media';
-import type { PublishJob } from '../server/publishing';
+import type { Publication, PublishAction } from '../server/publishing';
 import type { Role, User } from '../server/users';
 
-export type { ArticleSummary, AuditEvent, MediaRecord, MediaUsage, PublishJob, Revision, RevisionInfo, Role, Session, User };
-export type Stored = StoredArticle & { job?: PublishJob | null };
+export type { ArticleSummary, AuditEvent, MediaRecord, MediaUsage, Publication, PublishAction, Revision, RevisionInfo, Role, Session, Stored, User };
 export type Page<T> = { items: T[]; more: boolean };
 export type LibraryItem = MediaRecord & { used: boolean };
 export type Library = Page<LibraryItem> & { usage: MediaUsage | null };
@@ -66,7 +65,7 @@ export const api = {
   session: () => call<Session>('GET', '/session'),
   login: (key: string, user: string) => call('POST', '/session', { body: { key, user } }),
   logout: () => call('DELETE', '/session'),
-  articles: (query: ArticleQuery) => call<Page<ArticleSummary> & { approved: string[]; job: PublishJob | null }>('GET', '/articles' + search(query)),
+  articles: (query: ArticleQuery) => call<Page<ArticleSummary> & { approved: string[] }>('GET', '/articles' + search(query)),
   article: (id: string) => call<Stored>('GET', '/articles/' + id),
   create: (article: Article, body: string) => call<Stored>('POST', '/articles', { body: { article, body } }),
   save: (id: string, etag: string, article: Article, body: string, autosave: boolean) =>
@@ -84,10 +83,7 @@ export const api = {
   history: (id: string) => call<{ revisions: RevisionInfo[]; events: AuditEvent[] }>('GET', `/articles/${id}/history`),
   revision: (id: string, key: string) => call<Revision>('GET', `/articles/${id}/history/${key}`),
   restore: (id: string, etag: string, key: string) => call<Stored>('POST', `/articles/${id}/history/${key}`, { etag }),
-  publish: (ids: string[], action: 'publish' | 'archive' | 'delete', key: string) => call<PublishJob>('POST', '/publish', { body: { ids, action }, key }),
-  jobs: (page: number) => call<Page<PublishJob>>('GET', '/publish' + search({ page })),
-  refreshJob: (id: string) => call<PublishJob>('POST', `/publish/${id}/refresh`),
-  cancelJob: (id: string) => call<PublishJob>('POST', `/publish/${id}/cancel`),
+  publish: (ids: string[], action: PublishAction) => call<Publication>('POST', '/publish', { body: { ids, action }, key: crypto.randomUUID() }),
   media: (query: Partial<MediaFilter> & { usage?: 1 } = {}) => call<Library>('GET', '/media' + search(query)),
   setAlt: (id: string, alt: string) => call<MediaRecord>('PATCH', '/media/' + id, { body: { alt } }),
   trash: (id: string) => call<MediaRecord>('POST', `/media/${id}/trash`),

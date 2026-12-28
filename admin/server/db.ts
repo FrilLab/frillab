@@ -8,7 +8,7 @@ export interface Statement {
 export interface Database {
   prepare(sql: string): Statement;
   /** One transaction: if any statement fails, none of them happened. */
-  batch(statements: Statement[]): Promise<{ meta: { changes: number } }[]>;
+  batch(statements: Statement[]): Promise<{ results: unknown[]; meta: { changes: number } }[]>;
 }
 
 /**

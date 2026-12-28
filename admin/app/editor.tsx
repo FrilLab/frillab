@@ -5,9 +5,8 @@ import { newsCopy, newsHome } from '../../src/news/copy';
 import { newArticle, newTranslation, slugify } from '../../news/draft';
 import { renderMarkdown, youtubeId } from '../../news/markdown';
 import { type Article, categories, newsLocales, type NewsLocale, showsAiNotice, topics } from '../../news/schema';
-import { api, exportFile, type Library, mediaFile, type MediaRecord, type PublishJob, RequestError, type Stored } from './api';
+import { api, exportFile, type Library, mediaFile, type MediaRecord, RequestError, type Stored } from './api';
 import { explain, statusNames } from './copy';
-import { JobNotice, useJob } from './dashboard';
 import { FileDrop, isMarkdown } from './file-drop';
 import { HistoryPanel } from './history';
 import { MediaGrid } from './media';
@@ -65,7 +64,8 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
   const [panel, setPanel] = useState<'history' | 'library' | 'cover' | 'changes' | null>(null);
   const [library, setLibrary] = useState<Library | null>(null);
   const [libraryPage, setLibraryPage] = useState(1);
-  const [job, setJob] = useState<PublishJob | null>(loaded?.job ?? null);
+  /** Published, but old copies may still be shown for some minutes. */
+  const [late, setLate] = useState(false);
   const session = useSession();
   /** Set once a direct approval stopped at the sources. */
   const [askSources, setAskSources] = useState(false);
@@ -74,7 +74,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
   const [busy, setBusy] = useState(false);
   const [highlight, setHighlight] = useState<{ run: Highlighter } | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
-  const status = state === 'saved' && stored ? stored.article.status : stored?.article.status === 'publishing' ? 'publishing' : 'draft';
+  const status = state === 'saved' && stored ? stored.article.status : 'draft';
   const admin = session.role === 'admin';
   // Unsaved text becomes a draft of the person typing it, so what counts is what they may do with that.
   const may = (action: Stored['actions'][number]) =>
@@ -105,16 +105,6 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
     setView(next);
   };
 
-  const updateJob = (next: PublishJob) => {
-    setJob(next);
-    if (next.state === 'done' && next.items.some((item) => item.id === article.id && item.remove)) {
-      forgetBackup(article.id);
-      return navigate('/admin/news');
-    }
-    if (next.state === 'done' || next.state === 'failed') void api.article(article.id).then((latest) => doc.accept(latest, true));
-  };
-  useJob(job, updateJob);
-
   /** Every action works on saved text, so what is reviewed is what is on screen. */
   const act = async (task: (saved: Stored) => Promise<Stored | void>) => {
     setBusy(true);
@@ -135,12 +125,8 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
     if (!confirm(live ? t.confirmDeleteLive : t.confirmDelete)) return;
     setBusy(true);
     try {
-      if (live) {
-        await doc.step(async () => setJob(await api.publish([article.id], 'delete', crypto.randomUUID())));
-        doc.accept(await api.article(article.id), true);
-        return setBusy(false);
-      }
-      await doc.step(() => api.removeLatest(article.id));
+      if (live) await doc.step(async () => void (await api.publish([article.id], 'delete')));
+      else await doc.step(() => api.removeLatest(article.id));
       forgetBackup(article.id);
       navigate('/admin/news');
     } catch (e) {
@@ -168,7 +154,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
         if (next?.article.status !== 'approved') return next ?? undefined;
         doc.accept(next);
       }
-      setJob(await api.publish([saved.article.id], action, crypto.randomUUID()));
+      setLate(!(await api.publish([saved.article.id], action)).fresh);
       return api.article(saved.article.id);
     });
 
@@ -246,7 +232,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
         <IconButton name="back" label={t.back} onClick={() => leaveSource() && navigate('/admin/news')} />
         <p className="editor-state" role="status">
           <span data-status={status}>{statusNames[locale][status]}</span>
-          <span data-testid="save-state">{locked && status !== 'publishing' ? t.readOnly : broken ? t.saveFailed : saveLabel}</span>
+          <span data-testid="save-state">{locked ? t.readOnly : broken ? t.saveFailed : saveLabel}</span>
         </p>
         <div className="actions">
           <Button className="pane-toggle" variant="ghost" size="sm" aria-pressed={pane === 'preview'} onClick={() => setPane(pane === 'write' ? 'preview' : 'write')}>
@@ -289,8 +275,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
           {state === 'failed' && <Button size="sm" variant="outline" onClick={() => void doc.save(false)}>{t.retry}</Button>}
         </Notice>
       )}
-      {job && <JobNotice job={job} onChange={updateJob} />}
-      {!job && stored?.lastError && <Notice tone="error">{t.failed}: {explain(locale, stored.lastError)}</Notice>}
+      {late && <Notice><span>{t.cacheLate}</span><IconButton name="close" label={t.close} onClick={() => setLate(false)} /></Notice>}
       {stored?.reviewNote && status === 'draft' && <Notice>{t.changesRequested}: {stored.reviewNote}</Notice>}
       {panel === 'changes' && (
         <form className="changes" onSubmit={(e) => { e.preventDefault(); void act((s) => api.sendBack(s.article.id, s.etag, note)).then(() => { setPanel(null); setNote(''); }); }}>
@@ -394,7 +379,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
         right={<Preview article={article} body={body} highlight={highlight?.run} />}
       />
 
-      {stored && status !== 'publishing' && (
+      {stored && (
         <p className="editor-end">
           <Button variant="ghost" size="sm" asChild><a href={exportFile(article.id)} download>{t.export}</a></Button>
           {stored.actions.includes('archive') && <Button variant="ghost" size="sm" disabled={busy || broken} onClick={() => confirm(t.confirmArchive) && void publish('archive')}>{t.archive}</Button>}

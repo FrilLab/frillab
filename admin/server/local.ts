@@ -11,7 +11,7 @@ import { LocalAuthenticator, localUsers } from './auth-local';
 import type { Database } from './db';
 import { HttpLinkChecker, type LinkChecker } from './links';
 import { nodeProbe } from './links-node';
-import { buildSite, LocalPublisher } from './publisher-local';
+import { createPublicSite, publicRequest } from './public';
 import { type R2BucketLike, R2Storage } from './storage-r2';
 import type { Identity } from './users';
 
@@ -34,6 +34,9 @@ async function staticFile(root: string, path: string): Promise<Response> {
   const missing = await readFile(join(root, '404.html')).catch(() => null);
   return new Response(missing ? new Uint8Array(missing) : 'Not found', { status: 404, headers: { 'content-type': types['.html'] } });
 }
+
+/** The News bundle, as the ASSETS binding serves it in production. */
+export const newsAssets = (path: string) => staticFile(join(repository, 'dist-admin/news'), path);
 
 /** Cloudflare's own local D1 and R2, set up from the same file as production. `persist: null` keeps nothing. */
 export async function openLocal(persist: string | null) {
@@ -74,32 +77,29 @@ export type LocalOptions = {
   adminKey?: string;
   automationToken?: string;
   links?: LinkChecker;
-  build?: (contentDir: string, outDir: string) => Promise<void>;
-  seed?: string;
   now?: () => Date;
-  /** Loads the articles in `content/`, so there is something to try. */
+  /** Loads the articles in `content/` into a new, empty database, so there is something to try. */
   samples?: boolean;
+  /** Serves the admin through Vite, which updates an open page while its code is edited. */
+  dev?: boolean;
 };
 
-/** The whole platform without an account: same API, Cloudflare's local D1 and R2, local builds. */
+/** The whole platform without an account: the same code as production on Cloudflare's local D1 and R2. */
 export async function startLocal(options: LocalOptions) {
   await mkdir(options.root, { recursive: true });
   const adminKey = options.adminKey ?? (await localKey(join(options.root, 'admin-key')));
-  const publisher = new LocalPublisher({
-    root: join(options.root, 'published'),
-    seed: options.seed ?? join(repository, 'content'),
-    build: options.build ?? buildSite(repository),
-  });
-  await publisher.prepare();
   const { env, dispose } = await openLocal(join(options.root, 'cloudflare'));
   await seedUsers(env.DB);
+  const storage = new R2Storage(env.MEDIA_BUCKET);
+  // No shared cache here: every request shows what D1 and R2 hold now.
+  const site = createPublicSite({ db: env.DB, storage, now: options.now, assets: newsAssets });
   const app = createApp({
     db: env.DB,
-    storage: new R2Storage(env.MEDIA_BUCKET),
+    storage,
     auth: new LocalAuthenticator({ adminKey, automationToken: options.automationToken }),
     limiter: new MemoryRateLimiter(240),
     links: options.links ?? new HttpLinkChecker(nodeProbe),
-    publisher,
+    purge: async () => {},
     automation: Boolean(options.automationToken),
     siteUrl: '',
     now: options.now,
@@ -109,16 +109,18 @@ export async function startLocal(options: LocalOptions) {
       return found.status === 404 && !path.startsWith('/assets/') ? staticFile(root, '/index.html') : found;
     },
   });
-  if (options.samples) {
+  // Only once: an article that was changed or deleted here must not come back with the next start.
+  if (options.samples && !(await env.DB.prepare('SELECT 1 AS used FROM audit_logs LIMIT 1').first())) {
     const admin: Identity = { id: 'local-admin', role: 'admin', name: 'admin@localhost' };
     for (const locale of newsLocales)
       for (const name of await readdir(join(repository, 'content/news', locale)).catch(() => []))
         await app.articles
-          .import(admin, await readFile(join(repository, 'content/news', locale, name), 'utf8'), () => publisher.live())
-          // Already there, or changed here since. Either way the local copy stays.
-          .catch(() => {});
+          .import(admin, await readFile(join(repository, 'content/news', locale, name), 'utf8'), (doc, revision) => app.publishing.adopt(doc.article, doc.body, revision))
+          .catch((error: Error) => console.error(`${name}: ${error.message}`));
   }
-  // Production does this on a schedule.
+  const vite = options.dev ? await devAdmin() : null;
+  // Production does this on a schedule. Now, because an older database may hold articles without public HTML.
+  await app.maintain();
   const timer = setInterval(() => void app.maintain(), 60_000);
   const server = createServer((incoming, outgoing) => {
     respond(incoming, outgoing).catch((error) => {
@@ -134,8 +136,16 @@ export async function startLocal(options: LocalOptions) {
       headers: Object.entries(incoming.headers).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)] as [string, string]])),
       ...(['GET', 'HEAD'].includes(method) ? {} : { body: Readable.toWeb(incoming) as ReadableStream, duplex: 'half' }),
     } as RequestInit);
-    const dynamic = /^\/(?:admin(?:\/|$)|media\/)/.test(url.pathname);
-    const response = dynamic ? await app.handle(request) : await staticFile(publisher.site, url.pathname);
+    const isAdmin = /^\/admin(?:\/|$)/.test(url.pathname);
+    if (vite && isAdmin && !url.pathname.startsWith('/admin/api/')) return vite.serve(incoming, outgoing);
+    const reader = isAdmin ? null : publicRequest(request);
+    const response = isAdmin
+      ? await app.handle(request)
+      : reader instanceof Response
+        ? reader
+        : reader
+          ? await site(reader)
+          : await staticFile(join(repository, 'dist'), url.pathname === '/' ? '/index.html' : url.pathname);
     outgoing.writeHead(response.status, Object.fromEntries(response.headers));
     outgoing.end(method === 'HEAD' ? undefined : Buffer.from(await response.arrayBuffer()));
   }
@@ -144,12 +154,26 @@ export async function startLocal(options: LocalOptions) {
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : 0;
   return {
-    url: `http://localhost:${port}`, adminKey, publisher,
+    url: `http://localhost:${port}`, adminKey,
     close: async () => {
+      await vite?.close();
       clearInterval(timer);
       await new Promise((done) => server.close(done));
       await dispose();
     },
+  };
+}
+
+async function devAdmin() {
+  const { createServer: createVite } = await import('vite');
+  const vite = await createVite({ configFile: join(repository, 'admin/vite.config.ts'), appType: 'custom', server: { middlewareMode: true } });
+  return {
+    close: () => vite.close(),
+    serve: (incoming: IncomingMessage, outgoing: ServerResponse) =>
+      vite.middlewares(incoming, outgoing, async () => {
+        const page = await readFile(join(repository, 'admin/index.html'), 'utf8');
+        outgoing.writeHead(200, { 'content-type': types['.html'], 'cache-control': 'no-store' }).end(await vite.transformIndexHtml(incoming.url ?? '/', page));
+      }),
   };
 }
 
@@ -167,6 +191,7 @@ if (process.argv[1] === import.meta.filename) {
     port: Number(process.env.PORT ?? 8788),
     automationToken: process.env.AUTOMATION_TOKEN,
     samples: true,
+    dev: process.argv.includes('--dev'),
   });
   console.log(`Site   ${url}/news\nAdmin  ${url}/admin/news\nKey    ${adminKey} (users: ${localUsers.join(', ')})`);
 }

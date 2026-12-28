@@ -4,10 +4,10 @@ import { createApp, type Services } from '../admin/server/app';
 import { MemoryRateLimiter } from '../admin/server/auth';
 import { LocalAuthenticator } from '../admin/server/auth-local';
 import type { Database } from '../admin/server/db';
-import { openLocal, seedUsers } from '../admin/server/local';
-import type { FileChanges, Publisher, RemoteState } from '../admin/server/publisher';
+import { newsAssets, openLocal, seedUsers } from '../admin/server/local';
+import { createPublicSite, publicRequest } from '../admin/server/public';
 import type { BlobStorage } from '../admin/server/storage';
-import { contentHash, parseDocument, serializeDocument } from '../news/document';
+import { serializeDocument } from '../news/document';
 import { newArticle } from '../news/draft';
 import type { Article } from '../news/schema';
 
@@ -82,45 +82,6 @@ const breakable = (db: Database) => {
   return wrapped;
 };
 
-export class FakePublisher implements Publisher {
-  state: RemoteState = { state: 'pending' };
-  deployed = true;
-  jobs: { title: string; changes: FileChanges }[] = [];
-  calls: string[] = [];
-  site: Record<string, string> = {};
-  async submit(_id: string, title: string, changes: FileChanges) {
-    this.calls.push('submit');
-    this.jobs.push({ title, changes });
-    this.state = { state: 'pending' };
-    return { ref: String(this.jobs.length), url: null };
-  }
-  async poll() {
-    return this.state;
-  }
-  async release() {
-    this.calls.push('release');
-  }
-  async abandon() {
-    this.calls.push('abandon');
-  }
-  /** Mirrors a real build: the site reports what the released files contain. */
-  async live() {
-    if (!this.deployed) return this.site;
-    for (const [path, content] of Object.entries(this.jobs.at(-1)?.changes ?? {})) {
-      if (!path.endsWith('.md')) continue;
-      const slug = path.slice(0, -3).split('/').at(-1)!;
-      if (content === null) delete this.site[this.paths[path] ?? slug];
-      else {
-        const doc = parseDocument(content);
-        this.paths[path] = doc.article.id;
-        this.site[doc.article.id] = await contentHash(doc);
-      }
-    }
-    return this.site;
-  }
-  private paths: Record<string, string> = {};
-}
-
 export const ADMIN_KEY = 'test-admin-key';
 export const AUTOMATION_TOKEN = 'test-automation-token';
 export const origin = 'http://localhost';
@@ -128,11 +89,16 @@ export const origin = 'http://localhost';
 export async function harness(options: Partial<Services> = {}) {
   const storage = new MemoryStorage();
   const db = breakable(await database());
-  const publisher = new FakePublisher();
+  /** Tags of each cleared cache, and a switch that makes clearing fail. */
+  const cache = { purged: [] as string[][], down: false };
   const clock = { now: Date.parse('2026-12-28T00:00:00Z') };
   const logs: unknown[] = [];
-  const { handle: app, maintain, users } = createApp({
-    db, storage, publisher, automation: true, siteUrl: '',
+  const { handle: app, maintain, users, articles, publishing } = createApp({
+    db, storage, automation: true, siteUrl: '',
+    purge: async (tags) => {
+      if (cache.down) throw new Error('cache unavailable');
+      cache.purged.push(tags);
+    },
     auth: new LocalAuthenticator({ adminKey: ADMIN_KEY, automationToken: AUTOMATION_TOKEN, now: () => clock.now }),
     limiter: new MemoryRateLimiter(1000),
     links: { check: async () => [] },
@@ -141,6 +107,13 @@ export async function harness(options: Partial<Services> = {}) {
     log: (entry) => logs.push(entry),
     ...options,
   });
+  const site = createPublicSite({ db, storage: options.storage ?? storage, assets: newsAssets, now: () => new Date(clock.now), log: (entry) => logs.push(entry) });
+  /** What a reader gets, through the same two steps as in the Worker. */
+  const read = async (path: string, init: RequestInit = {}) => {
+    const request = publicRequest(new Request(origin + path, init));
+    const response = request === null ? new Response('Not found', { status: 404 }) : request instanceof Response ? request : await site(request);
+    return { status: response.status, headers: response.headers, text: await response.clone().text(), response };
+  };
   type Person = 'admin' | 'editor' | 'author';
   const cookies = {} as Record<Person, string>;
   /** Signs in again, for tests that move the clock past the session. */
@@ -154,10 +127,10 @@ export async function harness(options: Partial<Services> = {}) {
   };
   await login();
 
-  /** `none` calls the API without credentials; `public` requests a site path. */
-  const call = async (method: string, path: string, { body, as = 'admin', headers = {}, etag }: { body?: unknown; as?: Person | 'automation' | 'none' | 'public'; headers?: Record<string, string>; etag?: string } = {}) => {
+  /** `none` calls the API without credentials. */
+  const call = async (method: string, path: string, { body, as = 'admin', headers = {}, etag }: { body?: unknown; as?: Person | 'automation' | 'none'; headers?: Record<string, string>; etag?: string } = {}) => {
     const raw = body instanceof Uint8Array;
-    const response = await app(new Request(origin + (as === 'public' ? path : '/admin/api' + path), {
+    const response = await app(new Request(origin + '/admin/api' + path, {
       method,
       headers: {
         ...(as in cookies ? { cookie: cookies[as as Person], origin, 'x-frillab-admin': '1' } : {}),
@@ -177,7 +150,29 @@ export async function harness(options: Partial<Services> = {}) {
     }
     return { status: response.status, headers: response.headers, data, response };
   };
-  return { app, maintain, users, call, login, db, storage, publisher, clock, logs, cookie: cookies.admin };
+  type Saved = { article: Article; etag: string; contentHash: string; validation: unknown };
+  /** Takes a saved draft through review. */
+  const approve = async (doc: Saved): Promise<Saved> => {
+    const path = '/articles/' + doc.article.id;
+    const review = (await call('POST', path + '/submit', { etag: doc.etag, body: {} })).data;
+    if (review.article?.status !== 'review') throw new Error(JSON.stringify(review.validation ?? review));
+    return (await call('POST', path + '/approve', { etag: review.etag, body: { contentHash: review.contentHash, sourcesConfirmed: true } })).data;
+  };
+  const write = async (change: Partial<Article> = {}, body = 'Text'): Promise<Saved> => {
+    const { status, data } = await call('POST', '/articles', { body: { article: article(change), body } });
+    if (status !== 201) throw new Error(JSON.stringify(data));
+    return data;
+  };
+  const publish = (ids: string[], action = 'publish', as: Person = 'admin') => call('POST', '/publish', { as, body: { ids, action } });
+  /** Writes, approves and publishes, one second after the last one. */
+  const release = async (change: Partial<Article> = {}, body = 'Text') => {
+    clock.now += 1000;
+    const { article: { id } } = await approve(await write(change, body));
+    const { status, data } = await publish([id]);
+    if (status !== 200) throw new Error(JSON.stringify(data));
+    return id;
+  };
+  return { app, maintain, users, articles, publishing, call, read, approve, write, publish, release, login, db, storage, cache, clock, logs, cookie: cookies.admin };
 }
 
 export const article = (change: Partial<Article> = {}): Article => ({

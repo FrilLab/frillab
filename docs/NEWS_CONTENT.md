@@ -1,8 +1,8 @@
 # News content format
 
-One contract for people, AI tools, the editor and the build. The code in [`news/schema.ts`](../news/schema.ts) is the source of truth; `npm run schema` writes the JSON Schema files in [`content/schema/`](../content/schema), and a test fails when they are stale.
+One contract for people, AI tools, the editor and the public site. The code in [`news/schema.ts`](../news/schema.ts) is the source of truth; `npm run schema` writes the JSON Schema files in [`content/schema/`](../content/schema), and a test fails when they are stale.
 
-An article is one Markdown file with YAML frontmatter. Published articles live at `content/news/<locale>/<slug>.md`, their media manifests at `content/media/<id>.json`.
+An article is one Markdown file with YAML frontmatter. This is the format for import and export. In the CMS, D1 holds the fields and R2 the text.
 
 ## Example
 

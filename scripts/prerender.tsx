@@ -3,8 +3,7 @@ import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
 import { App } from '../src/App';
 import { copy, type Locale } from '../src/content';
-import { buildNews, newsOptions } from './build-news';
-import { escapeAttribute as escape, fillTemplate } from './template';
+import { escapeAttribute as escape, fillTemplate } from '../src/lib/template';
 
 const out = process.env.SITE_OUT_DIR ?? 'dist';
 const template = await readFile(join(out, 'index.html'), 'utf8');
@@ -35,8 +34,3 @@ for (const locale of ['en', 'ko'] as const satisfies readonly Locale[]) {
   if (locale === 'ko') await mkdir(join(out, 'ko'), { recursive: true });
   await writeFile(join(out, locale === 'en' ? 'index.html' : 'ko.html'), html);
 }
-const { articles, drafts } = await buildNews({
-  out,
-  ...newsOptions(process.env),
-});
-console.log(`News: ${articles} published, ${drafts} not published`);

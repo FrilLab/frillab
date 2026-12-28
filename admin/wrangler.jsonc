@@ -1,6 +1,7 @@
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
-  // Admin and media only. The public site stays a separate, script-free deployment.
+  // The CMS and everything it publishes: News, its sitemap and media. The rest of frillab.com
+  // stays a separate, script-free deployment.
   // Setup and required secrets: docs/NEWS_CLOUDFLARE.md
   "name": "frillab-admin",
   "main": "server/worker.ts",
@@ -11,12 +12,18 @@
   "assets": {
     "directory": "../dist-admin",
     "binding": "ASSETS",
-    "run_worker_first": true
+    "run_worker_first": true,
+    "html_handling": "none"
   },
   // The admin has its own address, so Cloudflare Access can protect all of it. Keep it equal to CMS_URL.
-  // Readers load article media from the public site's address.
+  // On the public address, these routes go before the static site. The trailing * is needed for
+  // addresses with a query string.
   "routes": [
     { "pattern": "cms.frillab.com", "custom_domain": true },
+    { "pattern": "frillab.com/news*", "zone_name": "frillab.com" },
+    { "pattern": "frillab.com/ko/news*", "zone_name": "frillab.com" },
+    { "pattern": "frillab.com/ja/news*", "zone_name": "frillab.com" },
+    { "pattern": "frillab.com/sitemap*", "zone_name": "frillab.com" },
     { "pattern": "frillab.com/media/*", "zone_name": "frillab.com" }
   ],
   "d1_databases": [
@@ -28,14 +35,17 @@
     }
   ],
   "r2_buckets": [{ "binding": "MEDIA_BUCKET", "bucket_name": "frillab-media" }],
-  // Finishes publications while no admin page is open, and removes leftovers.
-  "triggers": { "crons": ["*/5 * * * *"] },
+  // Workers Cache for public responses only. The admin runs in the default entrypoint, which has none.
+  "exports": {
+    "default": { "type": "worker", "cache": { "enabled": false } },
+    "PublicSite": { "type": "worker", "cache": { "enabled": true } }
+  },
+  // Removes leftovers from R2. Publishing does not depend on it.
+  "triggers": { "crons": ["17 * * * *"] },
   "ratelimits": [
     { "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 240, "period": 60 } }
   ],
   "vars": {
-    "GITHUB_REPOSITORY": "FrilLab/frillab",
-    "GITHUB_BRANCH": "main",
     "SITE_URL": "https://frillab.com",
     "CMS_URL": "https://cms.frillab.com",
     "AUTOMATION_ENABLED": "false"
