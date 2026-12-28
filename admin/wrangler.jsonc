@@ -23,8 +23,7 @@
     {
       "binding": "DB",
       "database_name": "frillab-cms",
-      // Placeholder. Replace it with the ID that `wrangler d1 create frillab-cms` prints.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "2548baca-31fe-49ae-8343-18ce7c6d7856",
       "migrations_dir": "migrations"
     }
   ],
