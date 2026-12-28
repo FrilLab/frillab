@@ -50,6 +50,8 @@ function detailsRule(state: StateBlock, start: number, end: number, silent: bool
   let fence = '';
   for (let depth = 1; depth > 0; ) {
     if (++close >= end || (state.sCount[close] < state.blkIndent && line(close))) return false;
+    // Four spaces make a line code, or part of a list item, which is parsed on its own.
+    if (state.sCount[close] - state.blkIndent >= 4) continue;
     const text = line(close);
     const mark = /^(`{3,}|~{3,})(.*)$/.exec(text);
     // Colons in a code example are code.

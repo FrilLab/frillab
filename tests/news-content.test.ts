@@ -161,6 +161,8 @@ test('folded parts hold ordinary Markdown, and a mistake stays visible', () => {
   assert.match(html, /<p>Before<\/p>\n<details><summary>What is &lt;b&gt;Vite&lt;\/b&gt;\?<\/summary>\n<p>A <strong>tool<\/strong>[\s\S]*<figure>[\s\S]*<li>two<\/li>\n<\/ul>\n<\/details>\s*<p>After<\/p>/);
   assert.equal((render(':::details A\n:::details B\nx\n:::\ny\n:::').match(/<\/details>/g) ?? []).length, 2);
   assert.match(render(':::details A\n```md\n:::\n```\nend\n:::'), /<code>:::\n<\/code><\/pre><\/div>\n<p>end<\/p>\n<\/details>/);
+  assert.match(render(':::details A\n\n    :::\n    echo\n\nend\n:::\nAfter'), /:::\necho\n[\s\S]*<p>end<\/p>\n<\/details>\s*<p>After<\/p>/);
+  assert.equal((render(':::details A\n1. one\n\n    :::details B\n    x\n    :::\n:::').match(/<\/details>/g) ?? []).length, 2);
   assert.match(render('- item\n\n  :::details A\n  x\n  :::\n- next'), /<li>[\s\S]*<details>[\s\S]*<\/details>[\s\S]*<li>/);
   for (const broken of [':::details A\nnever closed', ':::details\nno title\n:::', '`:::details A`']) assert.doesNotMatch(render(broken), /<details/, broken);
   assert.match(render(':::details A\nnever closed'), /:::details A/);
