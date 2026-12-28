@@ -56,7 +56,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
   const { article, body } = draft;
   useTitle(article.title || t.untitled);
   const [view, setView] = useState<View>(() => (localStorage.getItem(viewKey) === 'source' ? 'source' : 'form'));
-  const source = useSource(draft, stored, edit);
+  const source = useSource(draft, doc.fixedId, edit);
   /** Text that is not a document yet. Nothing may be saved or published as if it were. */
   const broken = view === 'source' && source.issues.length > 0;
   /** Counts pasted documents: fields that keep their own text start again. */

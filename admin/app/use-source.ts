@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { DocumentError, type Issue, parseDocument, serializeDocument } from '../../news/document';
 import type { Article } from '../../news/schema';
-import type { Stored } from './api';
 import type { Draft } from './use-document';
 
 const frontmatter = /^\s*---\r?\n[\s\S]*?\n---(?:\r?\n|$)/;
@@ -19,7 +18,7 @@ export const bodyStart = (text: string) => frontmatter.exec(text)?.[0].length ??
  * The whole document as text. Text that is a valid document becomes the draft at once.
  * Other text stays here with its problems, and the draft keeps the last valid version.
  */
-export function useSource(draft: Draft, stored: Stored | null, edit: (change: Partial<Article>, body: string) => Draft) {
+export function useSource(draft: Draft, fixedId: () => string | null, edit: (change: Partial<Article>, body: string) => Draft) {
   const [text, setText] = useState(() => serializeDocument(draft));
   const [issues, setIssues] = useState<Issue[]>([]);
   /** The draft that the text stands for. Another one means it changed outside this text. */
@@ -35,8 +34,8 @@ export function useSource(draft: Draft, stored: Stored | null, edit: (change: Pa
     setText(value);
     try {
       const { article, body } = parseDocument(value.trimStart(), 'draft');
-      if (stored && article.id !== stored.article.id)
-        throw new DocumentError([{ code: 'article.id_changed', level: 'error', detail: stored.article.id }]);
+      const id = fixedId();
+      if (id && article.id !== id) throw new DocumentError([{ code: 'article.id_changed', level: 'error', detail: id }]);
       // The server owns the state and the times, whatever the text claims.
       const { status, createdAt, updatedAt, publishedAt, aliases } = draft.article;
       // Optional fields that the text leaves out must go, not keep their old value.

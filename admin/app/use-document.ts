@@ -49,6 +49,8 @@ export function useDocument(initial: Draft, loaded: Stored | null, onCreated: (i
   const current = useRef(draft);
   const server = useRef(loaded);
   const running = useRef<Promise<unknown> | null>(null);
+  /** ID of a new article on its way to the server, which may already have stored it. */
+  const creating = useRef<string | null>(null);
   const baseline = useRef(content(initial));
 
   const accept = useCallback((next: Stored, replace = false) => {
@@ -79,6 +81,7 @@ export function useDocument(initial: Draft, loaded: Stored | null, onCreated: (i
         return server.current;
       }
       setState('saving');
+      if (!server.current) creating.current = id;
       const task = server.current
         ? api.save(id, server.current.etag, sent.article, sent.body, autosave)
         : api.create(sent.article, sent.body);
@@ -102,6 +105,7 @@ export function useDocument(initial: Draft, loaded: Stored | null, onCreated: (i
         setState(['article.conflict', 'article.exists'].includes(failure.code) ? 'conflict' : 'failed');
         return null;
       } finally {
+        creating.current = null;
         running.current = null;
       }
     },
@@ -122,6 +126,9 @@ export function useDocument(initial: Draft, loaded: Stored | null, onCreated: (i
     },
     [accept],
   );
+
+  /** The ID this article has to keep, or null while it can still take another one. */
+  const fixedId = useCallback(() => server.current?.article.id ?? creating.current, []);
 
   const edit = useCallback((change: Partial<Article> | null, body?: string) => {
     const previous = current.current;
@@ -156,7 +163,7 @@ export function useDocument(initial: Draft, loaded: Stored | null, onCreated: (i
   }, [state]);
 
   return {
-    draft, stored, state, error, setError, edit, save, step, accept,
+    draft, stored, state, error, setError, fixedId, edit, save, step, accept,
     backup,
     recover: () => {
       if (backup) edit(backup.article, backup.body);

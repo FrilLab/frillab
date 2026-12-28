@@ -94,6 +94,32 @@ describe('the Markdown source view', () => {
     assert.equal(await bodyOf(t.page).inputValue(), '');
   });
 
+  test('the ID is fixed from the moment the first save starts', async () => {
+    await fresh();
+    await view(t.page, 'Markdown source').click();
+    const text = (await sourceOf(t.page).inputValue()).replace(/^title: .*$/m, 'title: Saved slowly');
+    const id = /^id: (.*)$/m.exec(text)![1];
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    await t.page.route('**/admin/api/articles', async (route) => {
+      if (route.request().method() === 'POST') await held;
+      await route.continue();
+    });
+    const sending = t.page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/admin/api/articles'));
+    await sourceOf(t.page).fill(text);
+    await sending;
+    await sourceOf(t.page).fill(text.replace(`id: ${id}\n`, 'id: changed-too-late\n'));
+    await t.page.getByText('This text belongs to another article').waitFor();
+    release();
+    await t.page.waitForURL('**/admin/news/' + id);
+    await t.page.unroute('**/admin/api/articles');
+    await sourceOf(t.page).fill(text.replace('Saved slowly', 'Saved again'));
+    await saved(t.page);
+    const stored = await (await t.context.request.get(`${t.server.url}/admin/api/articles/${id}`)).json();
+    assert.equal(stored.article.title, 'Saved again');
+    await view(t.page, 'Form').click();
+  });
+
   test('the divider resizes both panes, by mouse and keyboard', async () => {
     await fresh();
     const divider = t.page.getByRole('separator', { name: 'Resize the panes' });
