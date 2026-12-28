@@ -161,14 +161,14 @@ For the CMS that already runs with `GITHUB_TOKEN`. D1 `frillab-cms`, R2 `frillab
    ```sh
    npm run migrate:admin
    ```
-3. Import the articles in `content/news`. The first command only shows what would happen. With several administrators, add `--as <email>`.
+3. Import the articles in `content/news`, and prepare the public pages of articles that are already published in the CMS. The first command only shows what would happen. With several administrators, add `--as <email>`.
 
    ```sh
    npm run import:news -- --remote
    npm run import:news -- --remote --apply
    ```
 
-   `conflict` means the CMS has another version or another article at that address; it stays untouched, and a person decides. `failed` names the reason. The command never overwrites and never adds twice, so after an interruption run it again.
+   `conflict` means the CMS has another version or another article at that address; it stays untouched, and a person decides. `failed` names the reason. Continue only if no line says “Do not deploy”. The command never overwrites and never adds twice, so after an interruption run it again.
 4. Deploy. From here `/news` comes from D1 and R2.
 
    ```sh
@@ -199,7 +199,7 @@ The media library shows stored files and bytes. Requests and billing are visible
 
 A page from the cache is one billed request without CPU time; otherwise it is two, one for each entrypoint. Static pages of the homepage are not affected.
 
-The Workers Free plan allows 10 ms of CPU time and 1,000 D1 queries per request, where a batch counts as one ([Workers](https://developers.cloudflare.com/workers/platform/limits/), [D1](https://developers.cloudflare.com/d1/platform/limits/), read on 2026-12-28). **Whether 10 ms suffice has not been measured in production.** Rendering a short article took 0.6 ms on a Mac, but about 10 ms the first time in a new process. Look at CPU time under Workers & Pages → frillab-admin → Observability after the first day. If requests exceed the limit (error 1102), publish fewer articles at once or use the Paid plan.
+The Workers Free plan allows 10 ms of CPU time and 1,000 D1 queries per request, where a batch counts as one ([Workers](https://developers.cloudflare.com/workers/platform/limits/), [D1](https://developers.cloudflare.com/d1/platform/limits/), read on 2026-12-28). **Whether 10 ms suffice has not been measured in production.** Checking and rendering a short article took 0.8 ms on a Mac, but about 9 ms the first time in a new process. Look at CPU time under Workers & Pages → frillab-admin → Observability after the first day. If requests exceed the limit (error 1102), publish fewer articles at once or use the Paid plan.
 
 ## Backup and restore
 

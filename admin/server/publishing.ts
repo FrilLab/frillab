@@ -25,6 +25,8 @@ export type Purge = (tags: string[]) => Promise<void>;
 const MAX_ITEMS = 50;
 /** Tags in one call. The free plan accepts 100 per call. */
 const MAX_TAGS = 100;
+const OUTDATED = `FROM posts p LEFT JOIN published_posts s ON s.post_id = p.id
+  WHERE p.published_revision_id IS NOT NULL AND (s.renderer IS NULL OR s.renderer <> ?)`;
 /** Articles rendered again per scheduled run. */
 const REFRESH = 5;
 
@@ -146,12 +148,16 @@ export class PublishingService {
     return [...(await this.published.show([rendered])), this.media.expose([revision])];
   }
 
+  /** How many public articles have missing or outdated HTML. */
+  async outdated(): Promise<number> {
+    const row = await this.db.prepare(`SELECT COUNT(*) AS n ${OUTDATED}`).bind(RENDERER).first<{ n: number }>();
+    return row!.n;
+  }
   /** Makes missing or outdated HTML: after an upgrade from GitHub publishing, or when rendering itself has changed. */
   async refresh(limit = REFRESH): Promise<number> {
     const { results } = await this.db
       .prepare(
-        `SELECT p.id, p.published_revision_id AS revision FROM posts p LEFT JOIN published_posts s ON s.post_id = p.id
-         WHERE p.published_revision_id IS NOT NULL AND (s.renderer IS NULL OR s.renderer <> ?) LIMIT ?`,
+        `SELECT p.id, p.published_revision_id AS revision ${OUTDATED} LIMIT ?`,
       )
       .bind(RENDERER, limit)
       .all<{ id: string; revision: string }>();

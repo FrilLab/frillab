@@ -157,6 +157,15 @@ test('validation compares an article with its neighbours', () => {
   assert.ok(!translated.includes('slug.conflict'));
 });
 
+test('checking a text before rendering it changes nothing in the result', () => {
+  const id = 'c'.repeat(32) + '.webp';
+  const body = `## A\n\n## A\n\n[f](media:${id}) https://example.com\n\n![x](media:${id} "Caption")\n\n~~~ts\nconst a = 1;\n~~~\n`;
+  const render = (prefix: string) => renderMarkdown(body, { mediaUrl: (media) => prefix + media });
+  const [plain, other] = [render('/a/'), render('/b/')];
+  inspectMarkdown(body);
+  assert.deepEqual([render('/a/'), render('/b/')], [plain, other]);
+});
+
 test('publishing is reachable only through approval', () => {
   assert.deepEqual(statuses.filter((s) => next(s, 'publish')), ['approved']);
   assert.deepEqual(statuses.filter((s) => next(s, 'approve')), ['draft', 'review']);

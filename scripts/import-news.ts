@@ -26,7 +26,7 @@ export type Outcome = {
 };
 
 /**
- * Copies articles from files into D1 and R2. It only ever adds: whatever the CMS already has
+ * Copies articles from files into D1 and R2, and makes the public HTML of those already there. It only ever adds: whatever the CMS already has
  * stays as it is. Each article is one transaction, so it can stop anywhere and simply run again.
  */
 export async function importNews({ db, storage, who, folder, apply, report = () => {} }: { db: Database; storage: BlobStorage; who: Identity; folder: string; apply: boolean; report?: (outcome: Outcome) => void }) {
@@ -36,6 +36,11 @@ export async function importNews({ db, storage, who, folder, apply, report = () 
     purge: async () => {},
     auth: { identify: async () => null }, limiter: { take: async () => true }, links: { check: async () => [] }, assets: async () => new Response(null, { status: 404 }),
   } as Parameters<typeof createApp>[0]);
+  // Articles that GitHub publishing made public have no HTML yet. They need it before the routes change.
+  const waiting = () => publishing.outdated();
+  const before = await waiting();
+  if (apply && before) await publishing.refresh(before);
+  const unready = apply ? await waiting() : 0;
   const outcomes: Outcome[] = [];
   const names = (await Promise.all(newsLocales.map(async (locale) => (await readdir(join(folder, locale)).catch(() => [] as string[])).filter((name) => name.endsWith('.md')).sort().map((name) => `${locale}/${name}`)))).flat();
 
@@ -70,7 +75,7 @@ export async function importNews({ db, storage, who, folder, apply, report = () 
     outcomes.push(outcome);
     report(outcome);
   }
-  return outcomes;
+  return { outcomes, prepared: before - unready, unready };
 }
 
 /** Reads the public site as anyone would: published articles must be there, drafts must not. */
@@ -109,14 +114,17 @@ async function main(args: string[]) {
     const { results: admins } = await env.DB.prepare("SELECT id, email FROM users WHERE role = 'admin' AND active = 1 AND (?1 IS NULL OR email = ?1)").bind(email ?? null).all<{ id: string; email: string }>();
     if (admins.length !== 1) throw new Error(admins.length ? 'Several administrators. Choose one with --as <email>.' : 'No active administrator with that address.');
     console.log(`${remote ? 'Production' : 'Local'} · ${apply ? 'writing' : 'dry run, nothing is written'}`);
-    const outcomes = await importNews({
+    if (!(await env.DB.prepare("SELECT 1 AS found FROM sqlite_master WHERE name = 'published_posts'").first())) throw new Error('The tables are missing. Run npm run migrate:admin first.');
+    const { outcomes, prepared, unready } = await importNews({
       db: env.DB, storage: new R2Storage(env.MEDIA_BUCKET), who: { id: admins[0].id, role: 'admin', name: admins[0].email }, folder: join(repository, 'content/news'), apply,
       report: ({ result, file, status = '', reason }) => console.log(`${result.padEnd(9)} ${status.padEnd(10)} ${file}${reason ? ' — ' + reason : ''}`),
     });
     const count = (result: Outcome['result']) => outcomes.filter((outcome) => outcome.result === result).length;
     console.log(`\n${outcomes.length} files: ${(['new', 'added', 'present', 'conflict', 'failed'] as const).filter(count).map((result) => `${count(result)} ${result}`).join(', ')}`);
-    if (count('new')) console.log('Add --apply to write them.');
-    if (count('conflict') || count('failed')) process.exitCode = 1;
+    if (prepared) console.log(`${prepared} published in the CMS before: public HTML ${apply ? 'made' : 'would be made'}`);
+    if (unready) console.log(`${unready} published in the CMS have no public HTML. Do not deploy; look at their text in R2 and run this again.`);
+    if (count('new') || (!apply && prepared)) console.log('Add --apply to write them.');
+    if (count('conflict') || count('failed') || unready) process.exitCode = 1;
     if (args.includes('--verify')) {
       const site = remote ? 'https://frillab.com' : 'http://localhost:' + (process.env.PORT ?? 8788);
       const problems = await verifyNews(outcomes, site);

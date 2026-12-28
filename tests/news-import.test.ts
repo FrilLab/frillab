@@ -27,7 +27,7 @@ test('files move into the CMS once, and never over anything', async () => {
   const h = await harness();
   const who = { id: 'local-admin', role: 'admin' as const, name: 'admin' };
   const run = (apply: boolean) => importNews({ db: h.db, storage: h.storage, who, folder, apply });
-  const results = async (apply: boolean) => Object.fromEntries((await run(apply)).map(({ file, result }) => [file, result]));
+  const results = async (apply: boolean) => Object.fromEntries((await run(apply)).outcomes.map(({ file, result }) => [file, result]));
   await h.write({ slug: 'taken', title: 'Written in the CMS' });
   const objects = h.storage.objects.size;
 
@@ -41,7 +41,7 @@ test('files move into the CMS once, and never over anything', async () => {
   h.db.fail = () => ++batches > 1;
   assert.deepEqual(Object.values(await results(true)).filter((result) => result === 'added').length, 1);
   h.db.fail = null;
-  const second = await run(true);
+  const { outcomes: second } = await run(true);
   assert.deepEqual(second.map(({ result }) => result).sort(), ['added', 'added', 'conflict', 'failed', 'present']);
   assert.deepEqual(await results(true), { ...plan, 'en/public-one.md': 'present', 'en/unfinished.md': 'present', 'ko/public-one.md': 'present' });
 
@@ -64,4 +64,19 @@ test('files move into the CMS once, and never over anything', async () => {
   assert.deepEqual(await verifyNews(there, 'https://x.example', get), []);
   await h.publish(['public-one-ko'], 'archive');
   assert.deepEqual(await verifyNews(there, 'https://x.example', get), ['/ko/news/public-one: 404, expected the article']);
+});
+
+test('articles that GitHub publishing made public are ready before the routes change', async () => {
+  const h = await harness();
+  const run = (apply: boolean) => importNews({ db: h.db, storage: h.storage, who: { id: 'local-admin', role: 'admin', name: 'admin' }, folder, apply });
+  await run(true);
+  for (let i = 0; i < 7; i++) await h.release({ slug: 'cms-' + i });
+  // The state right after migration 0003: public in `posts`, with nothing for readers.
+  await h.db.batch([h.db.prepare('DELETE FROM published_lists'), h.db.prepare('DELETE FROM published_posts')]);
+  const dry = await run(false);
+  assert.deepEqual([dry.prepared, dry.unready, (await h.read('/news/public-one')).status], [10, 0, 404]);
+  const done = await run(true);
+  assert.deepEqual([done.prepared, done.unready], [10, 0]);
+  for (const path of ['/news/public-one', '/ko/news/public-one', '/news/cms-0', '/news/cms-6']) assert.equal((await h.read(path)).status, 200, path);
+  assert.equal((await run(true)).prepared, 0);
 });

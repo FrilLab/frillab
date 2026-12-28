@@ -35,11 +35,23 @@ export const escapeHtml = (value: string) =>
 /** Schemes that can never execute. `media:` is resolved, not linked. */
 const safeLink = /^(?:https?:|mailto:|media:|\/(?!\/)|#)/i;
 
-function parser() {
+const createParser = () => {
   const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
   md.linkify.set({ fuzzyLink: false, fuzzyEmail: false });
   md.validateLink = (url) => safeLink.test(url.trim());
   return md;
+};
+const parser = createParser();
+
+/**
+ * Publishing checks a text and then renders it. The check leaves its result here, so the
+ * text is parsed once. Rendering changes tokens, so it takes them away: they are used once.
+ */
+let checked: { body: string; tokens: Token[] } | null = null;
+function takeTokens(body: string): Token[] {
+  const found = checked?.body === body ? checked.tokens : null;
+  checked = null;
+  return found ?? parser.parse(body, {});
 }
 
 const mediaRef = (url: string) => {
@@ -129,7 +141,7 @@ export function youtubeFacade(id: string, title: string, label: string, poster?:
 }
 
 export function renderMarkdown(body: string, options: RenderOptions) {
-  const md = parser();
+  const md = createParser();
   const headings: Heading[] = [];
   const nextId = slugger();
   const play = options.labels?.playVideo ?? 'Play video';
@@ -171,7 +183,7 @@ export function renderMarkdown(body: string, options: RenderOptions) {
     return `<img src="${escapeHtml(options.mediaUrl(id))}" alt="${alt}"${size} loading="lazy" decoding="async">`;
   };
 
-  const tokens = separateMedia(md.parse(body, {}), play);
+  const tokens = separateMedia(takeTokens(body), play);
   const html = md.renderer.render(tokens, md.options, {});
   return { html, headings };
 }
@@ -192,7 +204,7 @@ export type References = {
 
 /** Everything validation needs to know about a body, from the same parser that renders it. */
 export function inspectMarkdown(body: string): References {
-  const md = parser();
+  const tokens = parser.parse(body, {});
   const media = new Set<string>();
   const links = new Set<string>();
   const externalImages = new Set<string>();
@@ -203,7 +215,7 @@ export function inspectMarkdown(body: string): References {
   let hasTitleHeading = false;
   let rawHtml = false;
   let blockedLinks = false;
-  const visit = (token: ReturnType<typeof md.parse>[number]) => {
+  const visit = (token: Token) => {
     if (token.type === 'heading_open' && token.tag === 'h1') hasTitleHeading = true;
     if (token.type === 'image') {
       const src = String(token.attrGet('src') ?? '');
@@ -230,7 +242,8 @@ export function inspectMarkdown(body: string): References {
       words.push(token.content);
     token.children?.forEach(visit);
   };
-  md.parse(body, {}).forEach(visit);
+  tokens.forEach(visit);
+  checked = { body, tokens };
   return {
     media: [...media],
     links: [...links],
