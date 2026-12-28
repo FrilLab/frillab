@@ -405,7 +405,7 @@ test('brand stage and compact visual marks are prerendered', () => {
     assert.match(html, /class="hero-stage\s*"/);
     assert.ok(html.includes('class="brand-fril">Fril</span>'));
     assert.ok(html.includes('class="brand-lab">Lab</span>'));
-    assert.equal((html.match(/class="section-mark"/g) || []).length, 5);
+    assert.equal((html.match(/class="section-mark"/g) || []).length, 6);
     assert.ok(html.includes('class="gear-mark"'));
   }
 });
@@ -440,6 +440,11 @@ test('hero prerenders a stable brand title and every suffix in order', () => {
     const words = Array.from(hero.matchAll(/<span[^>]*data-brand-word[^>]*>([^<]+)<\/span>/g), (match) => match[1]);
     assert.deepEqual(words, ['Lab', 'Assets', 'Add', 'Craft', 'Registry', 'Remotion', 'Studio']);
     assert.match(hero, /<button[^>]*hidden[^>]*data-brand-toggle/);
+    const news = path.endsWith('ko.html') ? '/ko/news' : '/news';
+    assert.ok(hero.includes('href="' + news + '"'));
+    // Useful before, and without, the list of articles.
+    const section = html.slice(html.indexOf('<section id="news"'), html.indexOf('<section id="ecosystem"'));
+    assert.ok(section.includes('href="' + news + '"') && section.includes('<h2'));
     assert.ok(hero.indexOf('href="#ecosystem"') < hero.indexOf('class="hero-slogan"'));
   }
 });

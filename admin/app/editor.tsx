@@ -2,10 +2,10 @@ import { type ClipboardEvent, type KeyboardEvent, useCallback, useDeferredValue,
 import { Button } from '../../src/components/ui/button';
 import { ArticleView } from '../../src/news/article';
 import { newsCopy, newsHome } from '../../src/news/copy';
-import { newArticle, newTranslation, slugify } from '../../news/draft';
+import { newArticle, slugify } from '../../news/draft';
 import { renderMarkdown, youtubeId } from '../../news/markdown';
 import { type Article, categories, defaultLicense, type License, licenses, newsLocales, type NewsLocale, showsAiNotice, topics } from '../../news/schema';
-import { api, exportFile, type Library, mediaFile, type MediaRecord, RequestError, type Stored } from './api';
+import { api, exportFile, type Library, type Linkable, mediaFile, type MediaRecord, RequestError, type Stored } from './api';
 import { explain, statusNames } from './copy';
 import { FileDrop, isMarkdown } from './file-drop';
 import { HistoryPanel } from './history';
@@ -23,15 +23,14 @@ export function EditorPage({ id }: { id: string }) {
   const [error, setError] = useState<RequestError | null>(null);
   useEffect(() => {
     const query = new URLSearchParams(location.search);
-    const source = query.get('from');
     const target = (query.get('locale') ?? locale) as NewsLocale;
     const load = async () => {
       if (id !== 'new') {
         const stored = await api.article(id);
         return { draft: { article: stored.article, body: stored.body }, stored };
       }
-      const article = source ? newTranslation((await api.article(source)).article, target) : newArticle(target);
-      const unsent = source ? null : unsentDraft();
+      const article = newArticle(target);
+      const unsent = unsentDraft();
       return { draft: { article: unsent ? { ...article, id: unsent, slug: unsent, translationKey: unsent } : article, body: '' }, stored: null };
     };
     load().then(setLoaded, setError);
@@ -59,7 +58,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
    * Whether the licence is still the suggestion for an article begun here. Once someone chose,
    * wrote or brought in the terms, only they may change: free terms cannot be taken back.
    */
-  const [suggesting, setSuggesting] = useState(!loaded && initial.article.translationKey === initial.article.id);
+  const [suggesting, setSuggesting] = useState(!loaded);
   const source = useSource(draft, doc.fixedId, edit);
   const writeSource = (text: string) => {
     setSuggesting(false);
@@ -429,7 +428,6 @@ function Details({ article, stored, edit, suggesting, onLicense, onCoverFile, on
 }) {
   const [t, locale] = useCopy();
   const { cover, video, sources, origin } = article;
-  const siblings = stored?.translations ?? [];
   const [tags, setTags] = useState(article.tags.join(', '));
   const [url, setUrl] = useState(video ? 'https://www.youtube.com/watch?v=' + video.id : '');
   const captions = useUploads((media) => {
@@ -438,7 +436,6 @@ function Details({ article, stored, edit, suggesting, onLicense, onCoverFile, on
   });
   // Fixed at mount, so the first autosave does not close it while someone types in it.
   const [open] = useState(!stored);
-  const missing = newsLocales.filter((l) => l !== article.locale && !siblings.some((s) => s.locale === l));
   const setSource = (at: number, change: Partial<Article['sources'][number]>) =>
     edit({ sources: sources.map((s, i) => (i === at ? Object.fromEntries(Object.entries({ ...s, ...change }).filter(([, v]) => v !== '' || change.title === v || change.url === v)) as typeof s : s)) });
   return (
@@ -458,7 +455,7 @@ function Details({ article, stored, edit, suggesting, onLicense, onCoverFile, on
         </Field>
         <Field label={t.locale}>
           <select value={article.locale} disabled={Boolean(stored?.published)} onChange={(e) => edit({ locale: e.target.value as NewsLocale })}>
-            {newsLocales.map((l) => <option key={l} value={l} disabled={siblings.some((s) => s.locale === l)}>{newsCopy[l].language}</option>)}
+            {newsLocales.map((l) => <option key={l} value={l} disabled={stored?.translations.some((s) => s.locale === l)}>{newsCopy[l].language}</option>)}
           </select>
         </Field>
         <Field label={t.author}>
@@ -549,12 +546,42 @@ function Details({ article, stored, edit, suggesting, onLicense, onCoverFile, on
           <input value={origin.license} maxLength={200} onChange={(e) => edit({ origin: { ...origin, license: e.target.value || undefined } })} />
         </Field>
       )}
-      {stored && (siblings.length > 0 || missing.length > 0) && (
+      <LinkedArticle article={article} edit={edit} onError={onError} />
+    </details>
+  );
+}
+
+/** Joins articles that were written separately. Each keeps its own text and sources; readers see one entry with both languages. */
+function LinkedArticle({ article, edit, onError }: { article: Article; edit: (change: Partial<Article>) => void; onError: (error: RequestError) => void }) {
+  const [t] = useCopy();
+  const [found, setFound] = useState<Linkable[]>([]);
+  const { id, locale, translationKey } = article;
+  useEffect(() => {
+    let current = true;
+    api.linkable(article).then((next) => current && setFound(next), onError);
+    return () => void (current = false);
+    // Only these decide what can be linked. Typing in the article must not ask again.
+    // eslint-disable-next-line react/exhaustive-deps
+  }, [id, locale, translationKey]);
+  // Articles that are linked already are one choice, because linking joins all of them.
+  const keys = [...new Set(found.map((item) => item.translationKey))];
+  const linked = found.filter((item) => item.translationKey === translationKey);
+  if (!found.length) return null;
+  return (
+    <div className="field">
+      <Field label={t.linked} hint={t.linkedHint}>
+        <select value={linked.length ? translationKey : ''} onChange={(e) => edit({ translationKey: e.target.value || crypto.randomUUID() })}>
+          <option value="">{t.notLinked}</option>
+          {keys.map((key) => (
+            <option key={key} value={key}>{found.filter((item) => item.translationKey === key).map((item) => `${item.title || t.untitled} (${newsCopy[item.locale].language})`).join(' · ')}</option>
+          ))}
+        </select>
+      </Field>
+      {linked.length > 0 && (
         <p className="quiet translations">
-          {siblings.map((s) => <Link key={s.id} href={'/admin/news/' + s.id}>{newsCopy[s.locale].language}</Link>)}
-          {missing.map((l) => <Link key={l} href={`/admin/news/new?from=${article.id}&locale=${l}`}>+ {newsCopy[l].language}</Link>)}
+          {linked.map((item) => <Link key={item.id} href={'/admin/news/' + item.id}>{newsCopy[item.locale].language}</Link>)}
         </p>
       )}
-    </details>
+    </div>
   );
 }

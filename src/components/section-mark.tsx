@@ -1,4 +1,4 @@
-type Mark = 'ecosystem' | 'copc' | 'tools' | 'products' | 'engineering';
+type Mark = 'news' | 'ecosystem' | 'copc' | 'tools' | 'products' | 'engineering';
 
 /** Local vector illustrations. Decorative only; no external assets or runtime dependencies. */
 export function SectionMark({ kind }: { kind: Mark }) {
@@ -13,6 +13,13 @@ export function SectionMark({ kind }: { kind: Mark }) {
       strokeWidth="1.5"
       strokeLinecap="round"
       strokeLinejoin="round">
+      {kind === 'news' && (
+        <g data-mark-motion>
+          <rect x="30" y="12" width="84" height="64" rx="3" />
+          <path d="M42 26h60" className="mark-accent" strokeWidth="3" />
+          <path d="M42 40h26v24H42zM78 40h24M78 52h24M78 64h16" />
+        </g>
+      )}
       {kind === 'ecosystem' && (
         <g data-mark-motion>
           <path d="M24 44H64L106 18M64 44l42 26M24 44l40-26v52z" />

@@ -151,6 +151,8 @@ export function createApp(services: Services) {
       await articles.remove(c.who, c.params[0], etag(c.request));
       return json({ deleted: true });
     }),
+    route('GET', '/articles/' + id + '/linkable', staff, async ({ who, params, url: { searchParams: q } }) =>
+      json(await articles.linkable(who, params[0], q.get('locale') ?? '', q.get('key') ?? ''))),
     route('GET', '/articles/' + id + '/export', staff, async ({ who, params }) => {
       const { name, markdown } = await articles.export(who, params[0]);
       return new Response(markdown, {

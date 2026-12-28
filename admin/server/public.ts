@@ -188,10 +188,11 @@ export function createPublicSite({ db, storage, assets, now = () => new Date(), 
       return ` AND (instr(p.search_title, ${text}) OR instr(p.search_text, ${text}) OR p.topic IN (SELECT value FROM json_each(${labelled(word, t.topics)})) OR p.category IN (SELECT value FROM json_each(${labelled(word, t.categories)})))`;
     });
     const score = words.map((word) => `(instr(p.search_title, ${bind(word)}) > 0)`).join(' + ');
-    const rows = await all<Published>(
+    const rows = await all<Published & { languages: string }>(
       db
         .prepare(
-          `SELECT ${ROW} FROM published_lists l JOIN published_posts p ON p.post_id = l.post_id WHERE l.locale = ${bind(locale)} AND l.facet = ''${where.join('')}
+          `SELECT ${ROW}, (SELECT json_group_array(o.language) FROM published_posts o WHERE o.translation_key = p.translation_key) AS languages
+           FROM published_lists l JOIN published_posts p ON p.post_id = l.post_id WHERE l.locale = ${bind(locale)} AND l.facet = ''${where.join('')}
            ORDER BY ${score ? score + ' DESC, ' : ''}l.published_at DESC, l.post_id LIMIT ${SEARCH_SIZE} OFFSET ${bind(words.length ? 0 : (page - 1) * SEARCH_SIZE)}`,
         )
         .bind(...values),
@@ -199,7 +200,8 @@ export function createPublicSite({ db, storage, assets, now = () => new Date(), 
     return send(
       JSON.stringify(rows.map((p) => {
         const { id: _id, ...row } = rowOf(p, locale);
-        return { ...row, category: t.categories[p.category], topic: p.topic ? t.topics[p.topic] : undefined, day: formatDate(p.published_at, locale), languageName: row.language && newsCopy[row.language].language };
+        const languages = newsLocales.filter((l) => (JSON.parse(p.languages) as string[]).includes(l));
+        return { ...row, languages, category: t.categories[p.category], topic: p.topic ? t.topics[p.topic] : undefined, day: formatDate(p.published_at, locale), languageName: row.language && newsCopy[row.language].language };
       })),
       'application/json',
     );

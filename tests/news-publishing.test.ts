@@ -191,6 +191,33 @@ test('a public address stays reserved while a draft renames it', async () => {
   assert.equal((await h.call('PUT', '/articles/' + id, { etag, body: { article: { ...article, locale: 'ko' }, body: 'Text' } })).data.error.code, 'article.locale_changed');
 });
 
+test('articles written separately can be linked and separated again', async () => {
+  const h = await harness();
+  const source = (title: string) => [{ title, url: 'https://example.com/' + title }];
+  const en = await h.release({ id: 'story-en', translationKey: 'story-en', slug: 'story', title: 'Story', sources: source('English') });
+  const ko = await h.release({ id: 'story-ko', translationKey: 'story-ko', slug: 'story', title: '이야기', locale: 'ko', sources: source('Korean') });
+  await h.write({ id: 'other-ko', translationKey: 'other', slug: 'other', title: '다른 글', locale: 'ko' });
+  await h.write({ id: 'other-en', translationKey: 'other', slug: 'other', title: 'Other' });
+  const list = async () => JSON.parse((await h.read('/news/search.json')).text) as { url: string; languages: string[] }[];
+  const linkable = async (id: string, locale: string, key: string, as?: 'author') => ((await h.call('GET', `/articles/${id}/linkable?locale=${locale}&key=${key}`, { as })).data as { id: string }[]).map((item) => item.id);
+  assert.equal((await list()).length, 2);
+  assert.deepEqual(await linkable(en, 'en', 'story-en'), ['story-ko'], 'not one that has an English version already');
+  assert.deepEqual(await linkable(en, 'en', 'story-en', 'author'), [], 'authors see their own articles only');
+
+  const relink = async (translationKey: string) => {
+    await edit(h, en, { translationKey });
+    await h.approve(await get(h, en));
+    assert.equal((await h.publish([en])).status, 200);
+  };
+  await relink('story-ko');
+  assert.deepEqual((await list()).map(({ url, languages }) => [url, languages]), [['/news/story', ['en', 'ko']]]);
+  assert.deepEqual(await linkable(ko, 'ko', 'story-ko'), ['story-en']);
+  const page = (await h.read('/news/story')).text;
+  assert.ok(page.includes('hrefLang="ko"') && page.includes('https://example.com/English') && !page.includes('https://example.com/Korean'), 'each keeps its own sources');
+  await relink('apart');
+  assert.equal((await list()).length, 2);
+});
+
 test('withdrawing hides the article, its files and its old addresses, and keeps the text', async () => {
   const h = await harness();
   const file = await image(h, 6);

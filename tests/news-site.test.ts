@@ -17,7 +17,7 @@ const page = async (path: string) => {
   return text;
 };
 const rows = (html: string) => (html.split('<template')[0].match(/class="news-row"/g) ?? []).length;
-const search = async (path: string) => JSON.parse(await page(path)) as { url: string; title: string; language?: string; languageName?: string }[];
+const search = async (path: string) => JSON.parse(await page(path)) as { url: string; title: string; language?: string; languageName?: string; languages?: string[] }[];
 
 describe('the public site', () => {
   before(async () => {
@@ -97,6 +97,8 @@ describe('the public site', () => {
   test('every language lists every article, in its own language where one exists', async () => {
     const [ko, ja] = [await search('/ko/news/search.json'), await search('/ja/news/search.json')];
     assert.deepEqual([ko.length, ja.length], [15, 15], 'translations of one article are one entry');
+    assert.deepEqual(ko.find((row) => row.url.endsWith('/hello'))?.languages, ['en', 'ko'], 'published languages only');
+    assert.deepEqual(ko.find((row) => row.url === '/news/clip')?.languages, ['en']);
     assert.deepEqual(ko.filter((row) => !row.language).map((row) => row.url), ['/ko/news/hello']);
     assert.ok(ja.every((row) => row.language === 'en' && row.languageName === 'English' && row.url.startsWith('/news/')));
     const html = (await page('/ja/news')).split('<template')[0];

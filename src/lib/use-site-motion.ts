@@ -23,7 +23,14 @@ export function useSiteMotion(root: RefObject<HTMLElement | null>) {
 
       const media = gsap.matchMedia(scope);
 
-      cleanup = () => media.revert();
+      // The latest news arrive after the first measurement and move everything below them.
+      const size = new ResizeObserver(() => ScrollTrigger.refresh(true));
+      size.observe(scope);
+
+      cleanup = () => {
+        size.disconnect();
+        media.revert();
+      };
 
       media.add('(prefers-reduced-motion: no-preference)', () => {
         const hero = scope.querySelector<HTMLElement>('#hero');

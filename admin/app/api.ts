@@ -2,12 +2,12 @@ import type { Issue } from '../../news/document';
 import type { Article } from '../../news/schema';
 import type { Purpose } from '../../news/media/policy';
 import type { Session } from '../server/app';
-import type { ArticleSummary, AuditEvent, Revision, RevisionInfo, Stored } from '../server/articles';
+import type { ArticleSummary, AuditEvent, Linkable, Revision, RevisionInfo, Stored } from '../server/articles';
 import type { MediaFilter, MediaRecord, MediaUsage } from '../server/media';
 import type { Publication, PublishAction } from '../server/publishing';
 import type { Role, User } from '../server/users';
 
-export type { ArticleSummary, AuditEvent, MediaRecord, MediaUsage, Publication, PublishAction, Revision, RevisionInfo, Role, Session, Stored, User };
+export type { ArticleSummary, AuditEvent, Linkable, MediaRecord, MediaUsage, Publication, PublishAction, Revision, RevisionInfo, Role, Session, Stored, User };
 export type Page<T> = { items: T[]; more: boolean };
 export type LibraryItem = MediaRecord & { used: boolean };
 export type Library = Page<LibraryItem> & { usage: MediaUsage | null };
@@ -67,6 +67,7 @@ export const api = {
   logout: () => call('DELETE', '/session'),
   articles: (query: ArticleQuery) => call<Page<ArticleSummary> & { approved: string[] }>('GET', '/articles' + search(query)),
   article: (id: string) => call<Stored>('GET', '/articles/' + id),
+  linkable: ({ id, locale, translationKey }: Article) => call<Linkable[]>('GET', `/articles/${id}/linkable` + search({ locale, key: translationKey })),
   create: (article: Article, body: string) => call<Stored>('POST', '/articles', { body: { article, body } }),
   save: (id: string, etag: string, article: Article, body: string, autosave: boolean) =>
     call<Stored>('PUT', '/articles/' + id, { etag, body: { article, body, autosave } }),
