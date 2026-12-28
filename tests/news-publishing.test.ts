@@ -213,7 +213,7 @@ test('articles written separately can be linked and separated again', async () =
   assert.deepEqual((await list()).map(({ url, languages }) => [url, languages]), [['/news/story', ['en', 'ko']]]);
   assert.deepEqual(await linkable(ko, 'ko', 'story-ko'), ['story-en']);
   const page = (await h.read('/news/story')).text;
-  assert.ok(page.includes('hrefLang="ko"') && page.includes('https://example.com/English') && !page.includes('https://example.com/Korean'), 'each keeps its own sources');
+  assert.ok(page.includes('hrefLang="ko"') && page.includes('href="https://example.com/English"') && !page.includes('example.com/Korean'), 'each keeps its own sources');
   await relink('apart');
   assert.equal((await list()).length, 2);
 });

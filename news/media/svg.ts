@@ -21,6 +21,23 @@ const attributes = new Set(
 const entity = /&(?!(?:amp|lt|gt|quot|apos|#\d{1,7}|#x[0-9a-f]{1,6});)/i;
 
 /**
+ * The document without its XML declaration and comments. Searched by position, not by pattern: a pattern
+ * for a run of comments can take exponential time. A comment without an end stays, and is refused later.
+ */
+export function svgContent(source: string): string {
+  const text = source.replace(/^\s*<\?xml[^>]*\?>/, '');
+  const parts: string[] = [];
+  let at = 0;
+  for (let open = text.indexOf('<!--'); open >= 0; open = text.indexOf('<!--', at)) {
+    const close = text.indexOf('-->', open + 4);
+    if (close < 0) break;
+    parts.push(text.slice(at, open));
+    at = close + 3;
+  }
+  return parts.join('') + text.slice(at);
+}
+
+/**
  * Rebuilds an SVG from an allowlist instead of trying to spot bad input. Scripts,
  * event handlers, styles, foreignObject, animation, entities and any reference
  * outside the document are refused rather than silently rewritten.
@@ -28,7 +45,8 @@ const entity = /&(?!(?:amp|lt|gt|quot|apos|#\d{1,7}|#x[0-9a-f]{1,6});)/i;
 export function sanitizeSvg(source: string): { source: string; width?: number; height?: number } {
   const refuse = (detail: string) => new MediaError('svg.unsafe', detail);
   if (/<!DOCTYPE|<!ENTITY|<!\[CDATA\[/i.test(source)) throw refuse('declaration');
-  const input = source.replace(/<\?xml[^>]*\?>/g, '').replace(/<!--[\s\S]*?-->/g, '');
+  const input = svgContent(source);
+  // Also when removing a comment has joined the halves of another one.
   if (input.includes('<?') || input.includes('<!')) throw refuse('declaration');
   const token = /<(\/?)([A-Za-z][\w:.-]*)((?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*(\/?)>|([^<]+)/gy;
   const out: string[] = [];

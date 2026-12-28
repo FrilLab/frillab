@@ -54,7 +54,7 @@ describe('the public site', () => {
       'content="Desc &quot;quoted&quot; $&amp; $1"', '"articleSection":"Open Source"', 'type="application/rss+xml" title="FrilLab News" href="/news/feed.xml"',
     ]) assert.ok(html.includes(part), part);
     assert.doesNotMatch(html, /hreflang="ja"/, 'an unpublished translation is not offered');
-    assert.doesNotMatch(html, /\sstyle="|<script>|href="javascript/);
+    for (const part of [' style="', '<script>', 'href="javascript']) assert.ok(!html.toLowerCase().includes(part), part);
     const data = JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/.exec(html)![1]);
     assert.deepEqual([data['@type'], data.headline, data.citation], ['NewsArticle', 'Hello </script><b>"&', ['https://example.com/source']]);
     assert.ok((await page('/ko/news/hello')).includes('<a href="/ko/news/topic/open-source">오픈소스</a>'));
@@ -175,6 +175,12 @@ describe('the public site', () => {
     }
     const [script] = readdirSync('dist-admin/news/assets').filter((name) => name.endsWith('.js'));
     assert.match((await h.read('/news/assets/' + script)).headers.get('cache-control')!, /immutable/);
+    // A page of another version still gets a script and styles, which nobody may keep under that name.
+    for (const name of readdirSync('dist-admin/news/assets')) {
+      const other = await h.read('/news/assets/' + name.replace(/-[\w-]+\./, '-0ld_Ha-h.'));
+      assert.deepEqual([other.status, other.headers.get('cache-control'), other.text], [200, 'no-store', readFileSync('dist-admin/news/assets/' + name, 'utf8')], name);
+      assert.match(other.headers.get('content-type')!, name.endsWith('.js') ? /javascript/ : /css/);
+    }
     h.db.prepare = ((prepare) => (sql: string) => { if (sql.includes('published_lists')) throw new Error('D1 is down'); return prepare(sql); })(h.db.prepare);
     const down = await h.read('/news');
     assert.deepEqual([down.status, down.headers.get('cache-control'), down.text], [503, 'no-store', 'Temporarily unavailable']);

@@ -97,6 +97,16 @@ test('SVG keeps drawings and refuses anything active or external', () => {
   ]) assert.throws(() => sanitizeSvg(bad), MediaError, bad);
 });
 
+test('comments cannot hide anything in an SVG, nor keep the server busy', () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="M0 0"/></svg>';
+  assert.equal(inspectMedia(text('\n<?xml version="1.0"?>\n<!-- a --> <!-- b -->\n' + svg)).ext, 'svg');
+  for (const bad of ['<!-<!-- x -->- --><script/>', '<scr<!-- x -->ipt/>', '<!-- open'])
+    assert.throws(() => sanitizeSvg(svg.replace('<path', bad + '<path')), MediaError, bad);
+  const started = performance.now();
+  assert.equal(code(() => inspectMedia(text('<!--' + '--><!--'.repeat(20_000)))), 'media.unsupported');
+  assert.ok(performance.now() - started < 1000, 'a run of comments takes no exponential time');
+});
+
 test('the server refuses files that skipped optimization', async () => {
   assert.equal(code(() => enforcePolicy(png(8, 8), 'article')), 'accepted');
   assert.equal(code(() => enforcePolicy(png(4, 4, { declared: [1601, 10] }), 'article')), 'media.not_optimized');

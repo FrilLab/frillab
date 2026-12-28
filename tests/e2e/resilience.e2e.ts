@@ -75,4 +75,15 @@ describe('no text is lost', () => {
     const stored = await (await t.context.request.get(`${t.server.url}/admin/api/articles/${id}`)).json();
     assert.deepEqual([stored.body, stored.article.status], ['Typed while waiting\n', 'draft']);
   });
+
+  test('a page opened before a deployment still opens articles', async () => {
+    const old = await t.context.newPage();
+    await old.goto(t.server.url + '/admin/news');
+    let missing = 0;
+    await old.route('**/assets/editor-*.js', (route) => (missing++ ? route.continue() : route.fulfill({ status: 404, body: '' })));
+    await old.getByRole('link', { name: 'Resilient' }).click();
+    await bodyOf(old).waitFor();
+    assert.equal(missing, 2, 'loaded again once');
+    await old.close();
+  });
 });
