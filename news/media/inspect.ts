@@ -1,4 +1,4 @@
-import { sanitizeSvg } from './svg';
+import { sanitizeSvg, svgContent } from './svg';
 
 export type MediaKind = 'image' | 'svg' | 'caption' | 'document' | 'video' | 'audio';
 export type Inspection = {
@@ -277,7 +277,7 @@ export function inspectMedia(b: Uint8Array): Inspection {
     return { ...base, kind: 'caption', ext: 'vtt', contentType: 'text/vtt; charset=utf-8', clean: new TextEncoder().encode(normalized) };
   if (/^\d+\n/.test(normalized) && cue.test(normalized))
     return { ...base, kind: 'caption', ext: 'srt', contentType: 'application/x-subrip; charset=utf-8', clean: new TextEncoder().encode(normalized) };
-  if (/^\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>]/.test(text)) {
+  if (/^\s*<svg[\s>]/.test(svgContent(text))) {
     const svg = sanitizeSvg(text);
     return { ...base, kind: 'svg', ext: 'svg', contentType: 'image/svg+xml', width: svg.width, height: svg.height, clean: new TextEncoder().encode(svg.source) };
   }

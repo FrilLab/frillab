@@ -257,10 +257,15 @@ export function createPublicSite({ db, storage, assets, now = () => new Date(), 
     const [, language, rest = ''] = news.exec(url.pathname) ?? [];
     const locale = (language ?? 'en') as NewsLocale;
     if (!language && rest.startsWith('assets/')) {
-      const found = await assets('/' + rest);
+      let found = await assets('/' + rest);
+      // While a deployment spreads, and for pages opened before it, a page and this code can be of different
+      // versions. The script and styles of this version then serve better than none. Not to be kept.
+      const other = found.status === 404 && /^assets\/page-[\w-]+\.(js|css)$/.exec(rest);
+      const own = other && new RegExp(`"/news(/assets/page-[\\w-]+\\.${other[1]})"`).exec(await file('/page.html'));
+      if (own) found = await assets(own[1]);
       return new Response(found.body, {
         status: found.status,
-        headers: { ...publicHeaders, 'content-type': found.headers.get('content-type') ?? 'application/octet-stream', 'cache-control': found.ok ? 'public, max-age=31536000, immutable' : 'no-store' },
+        headers: { ...publicHeaders, 'content-type': found.headers.get('content-type') ?? 'application/octet-stream', 'cache-control': found.ok && !own ? 'public, max-age=31536000, immutable' : 'no-store' },
       });
     }
     if (rest === 'feed.xml') return feed(locale);

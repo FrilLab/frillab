@@ -9,7 +9,22 @@ import { IconButton, Link, LocaleContext, navigate, Notice, SessionContext, useC
 import { UsersPage } from './users';
 import './admin.css';
 
-const EditorPage = lazy(() => import('./editor').then((m) => ({ default: m.EditorPage })));
+/** A page from before a deployment asks for a file that is gone. Loading the page again gets the new ones; once, in case that is not the reason. */
+const reloaded = 'frillab:reloaded';
+const EditorPage = lazy(() =>
+  import('./editor').then(
+    (m) => {
+      sessionStorage.removeItem(reloaded);
+      return { default: m.EditorPage };
+    },
+    (error: unknown) => {
+      if (sessionStorage.getItem(reloaded)) throw error;
+      sessionStorage.setItem(reloaded, '1');
+      location.reload();
+      return new Promise<never>(() => {});
+    },
+  ),
+);
 const localeKey = 'frillab:admin-locale';
 function initialLocale(): AdminLocale {
   const saved = localStorage.getItem(localeKey) ?? navigator.language.slice(0, 2);
