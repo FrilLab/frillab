@@ -119,24 +119,26 @@ export function ArticlePage({
   const t = newsCopy[article.locale];
   return (
     <Page locale={article.locale} alternates={alternates}>
-      <div data-copy-label={t.copy} data-copied-label={t.copied}>
-        <ArticleView article={article} html={html} headings={headings} media={media} />
+      <div className="article-page">
+        <div data-copy-label={t.copy} data-copied-label={t.copied}>
+          <ArticleView article={article} html={html} headings={headings} media={media} />
+        </div>
+        <button type="button" className="article-share" data-share hidden>{t.share}</button>
+        {(newer || older) && (
+          <nav className="article-adjacent" aria-label={t.adjacent}>
+            {newer ? <a rel="prev" href={newer.url}><small>← {t.newer}</small>{newer.title}</a> : <span />}
+            {older && <a rel="next" href={older.url}><small>{t.older} →</small>{older.title}</a>}
+          </nav>
+        )}
+        {related.length > 0 && (
+          <section className="article-section" aria-labelledby="related">
+            <h2 id="related">{t.related}</h2>
+            <ul className="news-list">
+              {related.map((row) => <NewsRow key={row.url} row={row} locale={article.locale} />)}
+            </ul>
+          </section>
+        )}
       </div>
-      <button type="button" className="article-share" data-share hidden>{t.share}</button>
-      {(newer || older) && (
-        <nav className="article-adjacent" aria-label={t.adjacent}>
-          {newer ? <a rel="prev" href={newer.url}><small>← {t.newer}</small>{newer.title}</a> : <span />}
-          {older && <a rel="next" href={older.url}><small>{t.older} →</small>{older.title}</a>}
-        </nav>
-      )}
-      {related.length > 0 && (
-        <section className="article-section" aria-labelledby="related">
-          <h2 id="related">{t.related}</h2>
-          <ul className="news-list">
-            {related.map((row) => <NewsRow key={row.url} row={row} locale={article.locale} />)}
-          </ul>
-        </section>
-      )}
     </Page>
   );
 }

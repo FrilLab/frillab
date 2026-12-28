@@ -4,7 +4,7 @@ import { ArticleView } from '../../src/news/article';
 import { newsCopy, newsHome } from '../../src/news/copy';
 import { newArticle, newTranslation, slugify } from '../../news/draft';
 import { renderMarkdown, youtubeId } from '../../news/markdown';
-import { type Article, categories, newsLocales, type NewsLocale, showsAiNotice, topics } from '../../news/schema';
+import { type Article, categories, defaultLicense, type License, licenses, newsLocales, type NewsLocale, showsAiNotice, topics } from '../../news/schema';
 import { api, exportFile, type Library, mediaFile, type MediaRecord, RequestError, type Stored } from './api';
 import { explain, statusNames } from './copy';
 import { FileDrop, isMarkdown } from './file-drop';
@@ -345,6 +345,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
             <IconButton name="link" label={t.link + ' (⌘K)'} onClick={() => insert('[', '](https://)')} />
             <IconButton name="list" label={t.list} onClick={() => insert('- ', '', true)} />
             <IconButton name="quote" label={t.quote} onClick={() => insert('> ', '', true)} />
+            <IconButton name="fold" label={t.fold} onClick={() => insert(':::details ', `\n${t.foldText}\n:::\n`, true)} />
             <IconButton name="code" label={t.code} onClick={() => insert('```\n', '\n```\n', true)} />
             <Button variant="ghost" size="icon" asChild>
               <label title={t.image}>
@@ -520,12 +521,22 @@ function Details({ article, stored, edit, onCoverFile, onCoverLibrary, onError }
 
       <div className="field">
         <span>{t.aiNotice}</span>
-        <label className="check"><input type="checkbox" checked={showsAiNotice(article)} onChange={(e) => edit({ aiNotice: e.target.checked })} /> {newsCopy[article.locale].aiAssisted}</label>
+        <label className="check"><input type="checkbox" checked={showsAiNotice(article)} onChange={(e) => {
+          const aiNotice = e.target.checked;
+          // The suggestion follows the note. A choice someone made stays.
+          edit({ aiNotice, ...(article.license === defaultLicense(article) ? { license: defaultLicense({ ...article, aiNotice }) } : {}) });
+        }} /> {newsCopy[article.locale].aiAssisted}</label>
       </div>
 
-      {origin && (
+      <Field label={t.license}>
+        <select value={article.license ?? ''} onChange={(e) => edit({ license: (e.target.value || undefined) as License | undefined })}>
+          <option value="">{t.noLicense}</option>
+          {licenses.map((l) => <option key={l} value={l}>{newsCopy[locale].licenses[l].name}</option>)}
+        </select>
+      </Field>
+      {origin?.license !== undefined && (
         <Field label={`${t.license} (${origin.tool})`}>
-          <input value={origin.license ?? ''} maxLength={200} onChange={(e) => edit({ origin: { ...origin, license: e.target.value || undefined } })} />
+          <input value={origin.license} maxLength={200} onChange={(e) => edit({ origin: { ...origin, license: e.target.value || undefined } })} />
         </Field>
       )}
       {stored && (siblings.length > 0 || missing.length > 0) && (

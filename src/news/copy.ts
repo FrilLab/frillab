@@ -1,4 +1,4 @@
-import type { Category, NewsLocale, Topic } from '../../news/schema';
+import type { Category, License, NewsLocale, Topic } from '../../news/schema';
 
 type Copy = {
   /** Name of the language itself, for language links. */
@@ -37,6 +37,8 @@ type Copy = {
   updated: string;
   aiAssisted: string;
   license: string;
+  /** `name` for the editor, `text` below the article. */
+  licenses: Record<License, { name: string; text: string }>;
 };
 
 export const newsCopy: Record<NewsLocale, Copy> = {
@@ -76,6 +78,11 @@ export const newsCopy: Record<NewsLocale, Copy> = {
     updated: 'Updated',
     aiAssisted: 'Drafted with AI assistance and reviewed by a person before publishing.',
     license: 'License',
+    licenses: {
+      'CC0-1.0': { name: 'Free to use (CC0)', text: 'You may use this text freely, without credit.' },
+      'CC-BY-4.0': { name: 'Free with credit (CC BY 4.0)', text: 'You may use this text freely if you name the source.' },
+      'all-rights-reserved': { name: 'All rights reserved', text: 'Do not republish this text without permission.' },
+    },
   },
   ko: {
     language: '한국어',
@@ -113,6 +120,11 @@ export const newsCopy: Record<NewsLocale, Copy> = {
     updated: '수정',
     aiAssisted: 'AI의 도움으로 초안을 작성하고, 발행 전에 사람이 검토했습니다.',
     license: '라이선스',
+    licenses: {
+      'CC0-1.0': { name: '자유 이용 (CC0)', text: '이 글의 본문은 출처 표시 없이 자유롭게 사용할 수 있습니다.' },
+      'CC-BY-4.0': { name: '출처 표시 (CC BY 4.0)', text: '이 글의 본문은 출처를 표시하면 자유롭게 사용할 수 있습니다.' },
+      'all-rights-reserved': { name: '모든 권리 보유', text: '이 글의 본문은 허락 없이 전재할 수 없습니다.' },
+    },
   },
   ja: {
     language: '日本語',
@@ -150,6 +162,11 @@ export const newsCopy: Record<NewsLocale, Copy> = {
     updated: '更新',
     aiAssisted: 'AIの支援で下書きを作成し、公開前に人が確認しました。',
     license: 'ライセンス',
+    licenses: {
+      'CC0-1.0': { name: '自由に利用可 (CC0)', text: 'この記事の本文は、出典を示さずに自由に利用できます。' },
+      'CC-BY-4.0': { name: '出典の表示 (CC BY 4.0)', text: 'この記事の本文は、出典を示せば自由に利用できます。' },
+      'all-rights-reserved': { name: '無断転載禁止', text: 'この記事の本文の無断転載を禁じます。' },
+    },
   },
 };
 

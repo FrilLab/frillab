@@ -37,7 +37,7 @@ See [deployment](docs/DEPLOYMENT.md). The production domain is a target, not a c
 - [Ecosystem portal and project boundaries](docs/ECOSYSTEM.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Deployment](docs/DEPLOYMENT.md)
-- [News operations](docs/NEWS.md), [content format and AI contract](docs/NEWS_CONTENT.md), [Cloudflare setup](docs/NEWS_CLOUDFLARE.md)
+- [News operations](docs/NEWS.md), [writing guide](docs/CONTENT.md), [content format and AI contract](docs/NEWS_CONTENT.md), [Cloudflare setup](docs/NEWS_CLOUDFLARE.md)
 - [Contribution policy](https://github.com/FrilLab/.github/blob/main/CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
 - [Security operations and repository settings](docs/SECURITY.md)

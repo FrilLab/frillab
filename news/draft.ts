@@ -1,4 +1,4 @@
-import { type Article, type NewsLocale, SCHEMA_VERSION } from './schema';
+import { type Article, defaultLicense, type NewsLocale, SCHEMA_VERSION } from './schema';
 
 /** Latin slug from a title, or an empty string when nothing usable remains. */
 export const slugify = (title: string) =>
@@ -18,6 +18,7 @@ export function newArticle(locale: NewsLocale, now = new Date()): Article {
     schemaVersion: SCHEMA_VERSION, id, slug: id, title: '', description: '', category: 'news', tags: [],
     locale, translationKey: id, status: 'draft', author: 'FrilLab', createdAt: at, updatedAt: at,
     publishedAt: null, cover: null, video: null, sources: [], aliases: [], origin: null,
+    license: defaultLicense({ origin: null }),
   };
 }
 
@@ -35,6 +36,7 @@ export function newTranslation(source: Article, locale: NewsLocale, now = new Da
     video: source.video && { ...source.video, title: '', transcript: undefined },
     sources: source.sources.map(({ supports: _supports, ...rest }) => rest),
     origin: source.origin,
+    license: source.license,
     ...(source.aiNotice === undefined ? {} : { aiNotice: source.aiNotice }),
   };
 }

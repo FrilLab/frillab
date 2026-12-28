@@ -24,6 +24,9 @@ export function youtubeId(value: string): string | null {
   return id && /^[\w-]{11}$/.test(id) ? id : null;
 }
 
+type Token = ReturnType<InstanceType<typeof MarkdownIt>['parse']>[number];
+type StateBlock = InstanceType<InstanceType<typeof MarkdownIt>['block']['State']>;
+
 export const escapeHtml = (value: string) =>
   value
     .replaceAll('&', '&amp;')
@@ -35,10 +38,49 @@ export const escapeHtml = (value: string) =>
 /** Schemes that can never execute. `media:` is resolved, not linked. */
 const safeLink = /^(?:https?:|mailto:|media:|\/(?!\/)|#)/i;
 
+/**
+ * `:::details Title` … `:::` is a part that readers open themselves. Inside is ordinary Markdown,
+ * also another such part. Without a title or an end it stays visible as text, so that nobody misses it.
+ */
+function detailsRule(state: StateBlock, start: number, end: number, silent: boolean): boolean {
+  const line = (n: number) => state.src.slice(state.bMarks[n] + state.tShift[n], state.eMarks[n]);
+  const title = /^:::[ \t]*details[ \t]+(\S.*)$/.exec(line(start))?.[1].trim();
+  if (!title || state.sCount[start] - state.blkIndent >= 4) return false;
+  let close = start;
+  let fence = '';
+  for (let depth = 1; depth > 0; ) {
+    if (++close >= end || (state.sCount[close] < state.blkIndent && line(close))) return false;
+    const text = line(close);
+    const mark = /^(`{3,}|~{3,})(.*)$/.exec(text);
+    // Colons in a code example are code.
+    if (fence) {
+      if (mark && mark[1].startsWith(fence) && !mark[2].trim()) fence = '';
+    } else if (mark) fence = mark[1];
+    else if (/^:::[ \t]*details[ \t]+\S/.test(text)) depth++;
+    else if (/^:::[ \t]*$/.test(text)) depth--;
+  }
+  if (silent) return true;
+  const { parentType, lineMax } = state;
+  // A list or quote inside must not reach past the end.
+  state.lineMax = close;
+  const open = state.push('details_open', 'details', 1);
+  open.block = true;
+  open.content = title;
+  open.map = [start, close];
+  state.md.block.tokenize(state, start + 1, close);
+  state.push('details_close', 'details', -1).block = true;
+  state.parentType = parentType;
+  state.lineMax = lineMax;
+  state.line = close + 1;
+  return true;
+}
+
 const createParser = () => {
   const md = new MarkdownIt({ html: false, linkify: true, breaks: false });
   md.linkify.set({ fuzzyLink: false, fuzzyEmail: false });
   md.validateLink = (url) => safeLink.test(url.trim());
+  md.block.ruler.before('fence', 'details', detailsRule, { alt: ['paragraph', 'blockquote', 'list'] });
+  md.renderer.rules.details_open = (tokens, i) => `<details><summary>${escapeHtml(tokens[i].content)}</summary>\n`;
   return md;
 };
 const parser = createParser();
@@ -61,7 +103,6 @@ const mediaRef = (url: string) => {
 
 const isImageFile = (id: string) => /\.(?:webp|avif|jpg|png|gif|svg)$/.test(id);
 
-type Token = ReturnType<InstanceType<typeof MarkdownIt>['parse']>[number];
 /** The video of a line that is nothing but a YouTube address. */
 const videoOf = (line: Token[]) =>
   line.length === 3 && line[0].type === 'link_open' && line[0].markup === 'linkify' ? youtubeId(String(line[0].attrGet('href') ?? '')) : null;
@@ -238,7 +279,7 @@ export function inspectMarkdown(body: string): References {
       if (/<\/?[a-z][^>]*>/i.test(token.content)) rawHtml = true;
       if (/\]\(\s*(?:javascript|vbscript|data|file):/i.test(token.content)) blockedLinks = true;
     }
-    if (['text', 'code_inline', 'fence', 'code_block'].includes(token.type))
+    if (['text', 'code_inline', 'fence', 'code_block', 'details_open'].includes(token.type))
       words.push(token.content);
     token.children?.forEach(visit);
   };

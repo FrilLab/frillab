@@ -56,6 +56,11 @@ sources:
     publisher: Debian
     accessedAt: "2026-12-28"
     supports: 2026-12-24에 해당 변경 전체를 되돌림
+  - title: anacron(8) 설명서
+    url: https://manpages.debian.org/testing/anacron/anacron.8.en.html
+    publisher: Debian
+    accessedAt: "2026-12-28"
+    supports: anacron의 역할과 cron과의 차이, 시스템이 자동으로 실행한다는 점
 aliases: []
 origin:
   tool: claude-code
@@ -69,6 +74,12 @@ origin:
 - 데비안 testing(forky)과 unstable(sid), Ubuntu 26.10, Kali Linux가 영향을 받습니다. **데비안 12·13과 Ubuntu LTS는 영향이 없습니다.**
 - 공격자가 시스템에 파일을 만들 수 있어야 하는 로컬 권한 상승 문제이며, 이것만으로 원격 침입이 되지는 않습니다.
 - 수정 버전이 나와 있습니다. 해당 배포판을 쓴다면 지금 업데이트하세요.
+
+:::details anacron이 무엇인가요?
+리눅스에서 "하루에 한 번", "일주일에 한 번" 같은 정기 작업을 챙겨 주는 프로그램입니다. 비슷한 도구인 cron은 컴퓨터가 항상 켜져 있다고 보고 정해진 시각에 실행하지만, anacron은 꺼져 있던 동안 놓친 작업을 나중에 실행합니다.
+
+사용자가 직접 실행하기보다 시스템이 자동으로 돌리는 경우가 많습니다. 그래서 이름을 처음 들어도 내 컴퓨터에 설치돼 있을 수 있습니다.
+:::
 
 ## 무엇이 문제인가
 

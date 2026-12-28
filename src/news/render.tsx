@@ -5,6 +5,7 @@ import type { Article, NewsLocale } from '../../news/schema';
 import { escapeAttribute as attr, fillTemplate } from '../lib/template';
 import type { Media, Row } from './article';
 import { newsCopy, newsHome } from './copy';
+import { licenseUrl } from './license';
 import { type Alternate, ArticlePage, ListPage } from './pages';
 
 /** Addresses in search results, feeds and shared links are always the real ones, also on a test server. */
@@ -97,6 +98,7 @@ export function renderArticle(
         mainEntityOfPage: SITE + url,
         author: { '@type': 'Organization', name: article.author },
         publisher,
+        ...(article.license && licenseUrl[article.license] ? { license: licenseUrl[article.license] } : {}),
         ...(article.tags.length ? { keywords: article.tags.join(', ') } : {}),
         ...(article.sources.length ? { citation: article.sources.map((s) => s.url) } : {}),
         ...(article.video && article.cover
