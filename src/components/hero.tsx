@@ -1,5 +1,5 @@
 import { Button } from './ui/button';
-import { copy, type Locale } from '../content';
+import { copy, newsHref, type Locale } from '../content';
 
 const BRAND_SUFFIXES = [
   'Lab',
@@ -39,8 +39,8 @@ export function Hero({ locale }: { locale: Locale }) {
           {t.hero}
         </p>
 
-        {/* Primary action */}
-        <div data-hero-intro className="mt-7">
+        {/* Primary action, then the way to News */}
+        <div data-hero-intro className="mt-7 flex flex-col items-center gap-2">
           <Button asChild variant="outline" className="hero-cta">
             <a href="#ecosystem">
               {t.browse}
@@ -54,6 +54,22 @@ export function Hero({ locale }: { locale: Locale }) {
                 stroke="currentColor"
                 strokeWidth="1.6">
                 <path d="M12 4v15m-6-6 6 6 6-6" />
+              </svg>
+            </a>
+          </Button>
+          <Button asChild variant="ghost">
+            <a href={newsHref(locale)}>
+              {t.readNews}
+
+              <svg
+                aria-hidden="true"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6">
+                <path d="M5 12h14m-6-6 6 6-6 6" />
               </svg>
             </a>
           </Button>

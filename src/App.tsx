@@ -1,9 +1,10 @@
 import { useRef } from 'react';
 import { Hero } from './components/hero';
+import { LatestNews } from './components/latest-news';
 import { SectionMark } from './components/section-mark';
 import { Arrow, SiteFooter, SiteHeader } from './components/site-chrome';
 import { useSiteMotion } from './lib/use-site-motion';
-import { copy, links, type Locale } from './content';
+import { copy, links, newsHref, type Locale } from './content';
 import {
   WorkflowExplorer,
   ProjectGroup,
@@ -38,7 +39,7 @@ export function App({ locale }: { locale: Locale }) {
       <SiteHeader
         skip={t.skip}
         home={locale === 'ko' ? '/ko' : '/'}
-        news={{ href: locale === 'ko' ? '/ko/news' : '/news', label: t.news }}
+        news={{ href: newsHref(locale), label: t.news }}
         languages={[
           locale === 'ko'
             ? { href: '/', lang: 'en', label: t.lang }
@@ -48,9 +49,18 @@ export function App({ locale }: { locale: Locale }) {
       />
       <main id="main" ref={mainRef} className="shell">
         <Hero locale={locale} />
-        <section id="ecosystem" className="section">
+        <section id="news" className="section">
           <SectionHeading
             index="01"
+            mark="news"
+            title={t.news}
+            intro={t.newsIntro}
+          />
+          <LatestNews locale={locale} />
+        </section>
+        <section id="ecosystem" className="section">
+          <SectionHeading
+            index="02"
             mark="ecosystem"
             title={t.ecosystem}
             intro={s.ecosystemIntro}
@@ -59,7 +69,7 @@ export function App({ locale }: { locale: Locale }) {
         </section>
         <section id="copc" className="section">
           <SectionHeading
-            index="02"
+            index="03"
             mark="copc"
             title={s.copc}
             intro={s.copcIntro}
@@ -69,7 +79,7 @@ export function App({ locale }: { locale: Locale }) {
         <section id="tools" className="section">
           <span id="open-source" aria-hidden="true" className="block" />
           <SectionHeading
-            index="03"
+            index="04"
             mark="tools"
             title={s.tools}
             intro={s.toolsIntro}
@@ -78,7 +88,7 @@ export function App({ locale }: { locale: Locale }) {
         </section>
         <section id="products" className="section">
           <SectionHeading
-            index="04"
+            index="05"
             mark="products"
             title={t.products}
             intro={t.productIntro}
@@ -87,7 +97,7 @@ export function App({ locale }: { locale: Locale }) {
         </section>
         <section id="engineering" className="section">
           <SectionHeading
-            index="05"
+            index="06"
             mark="engineering"
             title={t.engineering}
             intro={t.engineeringIntro}
@@ -132,7 +142,7 @@ function SectionHeading({
   index: string;
   title: string;
   intro: string;
-  mark: 'ecosystem' | 'copc' | 'tools' | 'products' | 'engineering';
+  mark: 'news' | 'ecosystem' | 'copc' | 'tools' | 'products' | 'engineering';
 }) {
   return (
     <div className="section-heading">

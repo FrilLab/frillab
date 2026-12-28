@@ -21,22 +21,3 @@ export function newArticle(locale: NewsLocale, now = new Date()): Article {
     license: defaultLicense({ origin: null }),
   };
 }
-
-/** Text is left empty: copying the original would pass it off as a translation. */
-export function newTranslation(source: Article, locale: NewsLocale, now = new Date()): Article {
-  const blank = newArticle(locale, now);
-  return {
-    ...blank,
-    slug: source.slug,
-    category: source.category,
-    topic: source.topic,
-    tags: source.tags,
-    translationKey: source.translationKey,
-    cover: source.cover && { media: source.cover.media, alt: '' },
-    video: source.video && { ...source.video, title: '', transcript: undefined },
-    sources: source.sources.map(({ supports: _supports, ...rest }) => rest),
-    origin: source.origin,
-    license: source.license,
-    ...(source.aiNotice === undefined ? {} : { aiNotice: source.aiNotice }),
-  };
-}

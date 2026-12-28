@@ -64,6 +64,28 @@ describe('dropping Markdown', () => {
     await t.shot('drop-refused');
   });
 
+  test('two dropped files become one article in two languages', async () => {
+    await t.page.goto(t.server.url + '/admin/news');
+    await drag(t.page, 'body', 'drop', [
+      { name: 'en.md', text: markdown('pair-en') },
+      { name: 'ko.md', text: markdown('pair-ko').replace('locale: en', 'locale: ko').replace('title: Dropped pair-ko', 'title: 끌어다 놓은 글') },
+    ]);
+    await t.page.getByRole('link', { name: '끌어다 놓은 글' }).waitFor();
+    await t.page.goto(t.server.url + '/admin/news/pair-en');
+    await t.page.locator('.details summary').click();
+    const link = t.page.getByLabel('Same article in another language');
+    await link.selectOption({ label: '끌어다 놓은 글 (한국어)' });
+    await saved(t.page);
+    await t.shot('linked');
+    await t.page.getByRole('link', { name: '한국어', exact: true }).click();
+    await t.page.waitForURL('**/admin/news/pair-ko');
+    await t.page.locator('.details summary').click();
+    await t.page.getByRole('link', { name: 'English', exact: true }).waitFor();
+    await link.selectOption({ label: 'Not linked' });
+    await t.page.getByRole('link', { name: 'English', exact: true }).waitFor({ state: 'detached' });
+    await saved(t.page);
+  });
+
   test('an untouched new article takes a file, one with text does not', async () => {
     await t.page.goto(t.server.url + '/admin/news/new');
     await bodyOf(t.page).waitFor();

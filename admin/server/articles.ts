@@ -75,6 +75,7 @@ export type PostRow = {
   revised_by: string;
   revised_at: string;
 };
+export type Linkable = Pick<Article, 'id' | 'title' | 'locale' | 'translationKey'>;
 export type Loaded = { row: PostRow; article: Article; body: string };
 
 /** Quick autosaves replace each other, so a revision marks a pause instead of a keystroke. */
@@ -132,6 +133,24 @@ export class ArticleService {
       const actions = actionsFor(who, { authorId, status: row.status, live });
       return { ...row, live, removal: actions.includes('delete') ? 'delete' : actions.includes('archive') ? 'withdraw' : null };
     }), PAGE_SIZE);
+  }
+  /**
+   * Articles this one can be linked to as the same story in another language: the latest ones without
+   * a version in its language, and whatever it is linked to now. Linking takes over their `translationKey`.
+   */
+  async linkable(who: Identity, id: string, locale: string, key: string): Promise<Linkable[]> {
+    const author = who.role === 'author' ? who.id : null;
+    const { results } = await this.db
+      .prepare(
+        `SELECT p.id, p.title, p.language AS locale, p.translation_key AS translationKey FROM posts p
+         WHERE p.id <> ?1 AND p.language <> ?2 AND (?4 IS NULL OR p.author_id = ?4) AND (p.translation_key = ?3 OR (
+           p.id IN (SELECT id FROM posts WHERE ?4 IS NULL OR author_id = ?4 ORDER BY updated_at DESC LIMIT 100)
+           AND NOT EXISTS (SELECT 1 FROM posts o WHERE o.translation_key = p.translation_key AND o.language = ?2 AND o.id <> ?1)))
+         ORDER BY p.updated_at DESC, p.id`,
+      )
+      .bind(id, locale, key, author)
+      .all<Linkable>();
+    return results;
   }
   /** Articles that can go out together. */
   async approved(): Promise<string[]> {

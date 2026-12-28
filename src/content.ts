@@ -1,4 +1,5 @@
 export type Locale = 'en' | 'ko';
+export const newsHref = (locale: Locale) => (locale === 'ko' ? '/ko/news' : '/news');
 const github = 'https://github.com/FrilLab';
 export const links = {
   github,
@@ -34,6 +35,10 @@ export const copy = {
     github: 'GitHub',
     lang: '한국어',
     news: 'News',
+    readNews: 'Read the news',
+    newsIntro:
+      'Security, AI, developer tools and cloud: what happened and what to do.',
+    allNews: 'All news',
   },
   ko: {
     title: 'FrilLab — 자유롭고 마찰 없는 소프트웨어 연구소',
@@ -60,5 +65,9 @@ export const copy = {
     github: 'GitHub',
     lang: 'English',
     news: '뉴스',
+    readNews: '뉴스 보기',
+    newsIntro:
+      '보안, AI, 개발 도구, 클라우드 소식과 지금 할 일을 정리합니다.',
+    allNews: '뉴스 전체 보기',
   },
 } satisfies Record<Locale, Record<string, string>>;

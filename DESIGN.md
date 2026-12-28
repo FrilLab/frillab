@@ -12,7 +12,7 @@ FrilLab follows functional minimalism. Design supports functionality, communicat
 
 Brand: Free. Frictionless. Lab. / Build. Experiment. Evolve.
 
-The landing page is a public directory, not a dashboard. Use a large editorial headline, five distinct sections (Ecosystem, COPC projects, Tools, Products, Engineering), bordered rows, and one primary action. System colors and fonts avoid third-party font requests. No unverified claims, customer counts, private repository links or fabricated contact details.
+The landing page is a public directory, not a dashboard. Use a large editorial headline, six distinct sections (News, Ecosystem, COPC projects, Tools, Products, Engineering), bordered rows, and one primary action, with a quieter link to News below it. The News section says what News covers and lists the five latest articles, with a dash for each one missing and the languages each can be read in, loaded from the CMS and kept in the browser for five minutes. System colors and fonts avoid third-party font requests. No unverified claims, customer counts, private repository links or fabricated contact details.
 
 The organization homepage explains project responsibilities and links to verified public repositories; add service websites only after launch. Do not duplicate resource catalogs, component previews, installation commands, or a combined project directory. COPC libraries and independent tools have separate sections.
 

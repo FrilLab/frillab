@@ -17,7 +17,7 @@
     "lint": "oxlint src news admin scripts tests vite.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/site.test.mjs && node --import tsx --test tests/*.test.ts",
-    "test:e2e": "npm run build:admin && node --import tsx --test tests/e2e/*.e2e.ts",
+    "test:e2e": "npm run build && npm run build:admin && node --import tsx --test tests/e2e/*.e2e.ts",
     "check": "npm run lint && npm run typecheck && npm run build && npm run build:admin && npm test",
     "deploy": "wrangler deploy",
     "deploy:dry-run": "wrangler deploy --dry-run",

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { contentHash, DocumentError, parseDocument, serializeDocument } from '../news/document';
-import { newArticle, newTranslation, slugify } from '../news/draft';
+import { newArticle, slugify } from '../news/draft';
 import { highlight } from '../news/highlight';
 import { next } from '../news/lifecycle';
 import { inspectMarkdown, renderMarkdown, youtubeId } from '../news/markdown';
@@ -170,10 +170,9 @@ test('folded parts hold ordinary Markdown, and a mistake stays visible', () => {
   assert.match(inspectMarkdown(':::details Title\nText\n:::').text, /Title Text/);
 });
 
-test('a licence is suggested for new articles, copied to translations, and never invented', () => {
+test('a licence is suggested for new articles and never invented', () => {
   assert.equal(newArticle('en').license, 'CC0-1.0');
   assert.deepEqual([{}, { aiNotice: false }].map((change) => defaultLicense({ ...article(), ...change })), ['CC0-1.0', 'CC-BY-4.0']);
-  assert.equal(newTranslation(article({ license: 'all-rights-reserved' }), 'ko').license, 'all-rights-reserved');
   const text = markdown().replace(/^license: .*\n/m, '');
   assert.ok(!('license' in parseDocument(text).article));
   assert.ok(codes({ license: undefined }).includes('license.missing'));
@@ -203,7 +202,6 @@ test('the note about AI is shown unless someone turned it off', async () => {
   );
   assert.ok(codes({ origin, aiNotice: false }).includes('ai.notice_hidden'));
   assert.ok(!codes({ aiNotice: false }).includes('ai.notice_hidden'));
-  assert.equal(newTranslation(article({ aiNotice: false }), 'ko').aiNotice, false);
   // Articles approved before the field existed must keep their hash.
   assert.ok(!('aiNotice' in parseDocument(markdown()).article));
   const doc = { article: article({ aiNotice: false }), body: 'x' };
@@ -211,10 +209,7 @@ test('the note about AI is shown unless someone turned it off', async () => {
   assert.notEqual(await contentHash(doc), await contentHash({ ...doc, article: { ...doc.article, aiNotice: true } }));
 });
 
-test('a new translation starts without text', () => {
-  const copy = newTranslation(article({ cover: { media: id, alt: 'English' }, tags: ['a'], topic: 'cloud' }), 'ko');
-  assert.equal(copy.title + copy.description + copy.cover?.alt, '');
-  assert.deepEqual([copy.locale, copy.tags, copy.topic], ['ko', ['a'], 'cloud']);
+test('addresses are made from Latin titles only', () => {
   assert.equal(slugify('  FrilSub 2.0: Résumé! '), 'frilsub-2-0-resume');
   assert.equal(slugify('한국어 제목'), '');
 });
