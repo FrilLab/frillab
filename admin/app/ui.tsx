@@ -22,6 +22,7 @@ const paths = {
   image: 'M2.5 3.5h11v9h-11zM5 7h.01M3 11.5 6.5 8.5l2 2 2-1.5 2.5 2',
   library: 'M2.5 2.5h4.5v4.5h-4.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5h-4.5zM9 9h4.5v4.5H9z',
   import: 'M8 2.5v7M5 7l3 3 3-3M3 13h10',
+  trash: 'M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5M7 7v3.5M9 7v3.5',
   signOut: 'M7 3H3v10h4M10 5l3 3-3 3M13 8H6',
 } as const;
 export function Icon({ name }: { name: keyof typeof paths }) {

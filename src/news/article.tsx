@@ -1,4 +1,4 @@
-import type { Article, MediaManifest, NewsLocale } from '../../news/schema';
+import { type Article, type MediaManifest, type NewsLocale, showsAiNotice } from '../../news/schema';
 import { youtubeFacade, type Heading } from '../../news/markdown';
 import { formatDate, newsCopy, newsHome } from './copy';
 
@@ -22,6 +22,7 @@ export function ArticleView({
   const t = newsCopy[article.locale];
   const { cover, video, origin } = article;
   const coverInfo = cover && media.info(cover.media);
+  const aiNotice = showsAiNotice(article);
   const toc = headings.filter((h) => h.level === 2 || h.level === 3);
   const published = article.publishedAt;
   const updated = published && formatDate(article.updatedAt, article.locale) !== formatDate(published, article.locale);
@@ -117,11 +118,11 @@ export function ArticleView({
           </ol>
         </section>
       )}
-      {origin && (origin.aiAssisted || origin.license || origin.rights) && (
+      {(aiNotice || origin?.license || origin?.rights) && (
         <p className="article-note">
-          {origin.aiAssisted && <span>{t.aiAssisted}</span>}
-          {origin.license && <span>{t.license}: {origin.license}</span>}
-          {origin.rights && <span>{origin.rights}</span>}
+          {aiNotice && <span>{t.aiAssisted}</span>}
+          {origin?.license && <span>{t.license}: {origin.license}</span>}
+          {origin?.rights && <span>{origin.rights}</span>}
         </p>
       )}
       {article.tags.length > 0 && (

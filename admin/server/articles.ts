@@ -42,6 +42,8 @@ export type ArticleSummary = Pick<Article, 'id' | 'slug' | 'title' | 'category' 
   author: string;
   live: boolean;
   failed: boolean;
+  /** How the signed-in person may delete it now. A public article is withdrawn from the site first. */
+  removal: 'delete' | 'withdraw' | null;
 };
 export type ArticleFilter = { status?: string; category?: string; topic?: string; query?: string; page: number };
 export type Reason = 'autosave' | 'save' | 'import' | 'restore' | 'conflict';
@@ -122,13 +124,17 @@ export class ArticleService {
     const { results } = await this.db
       .prepare(
         `SELECT p.id, p.slug, p.title, p.category, p.topic, p.language AS locale, p.status, p.updated_at AS savedAt, ${NAME} AS author,
-           p.published_revision_id IS NOT NULL AS live, p.last_error IS NOT NULL AS failed
+           p.published_revision_id IS NOT NULL AS live, p.last_error IS NOT NULL AS failed, p.author_id AS authorId
          FROM posts p JOIN users u ON u.id = p.author_id ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
          ORDER BY p.updated_at DESC, p.id LIMIT ? OFFSET ?`,
       )
       .bind(...values, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE)
-      .all<Omit<ArticleSummary, 'live' | 'failed'> & { live: number; failed: number }>();
-    return paged(results.map((row): ArticleSummary => ({ ...row, live: Boolean(row.live), failed: Boolean(row.failed) })), PAGE_SIZE);
+      .all<Omit<ArticleSummary, 'live' | 'failed' | 'removal'> & { live: number; failed: number; authorId: string }>();
+    return paged(results.map(({ authorId, ...row }): ArticleSummary => {
+      const live = Boolean(row.live);
+      const actions = actionsFor(who, { authorId, status: row.status, live });
+      return { ...row, live, failed: Boolean(row.failed), removal: actions.includes('delete') ? 'delete' : actions.includes('archive') ? 'withdraw' : null };
+    }), PAGE_SIZE);
   }
   /** Articles that can go out together with one build. */
   async approved(): Promise<string[]> {
@@ -508,7 +514,7 @@ export class ArticleService {
     return { name: `${article.slug}.${article.locale}.md`, markdown: serializeDocument({ article, body }) };
   }
 
-  /** Withdrawing and deleting are separate steps: an article that is still public cannot be deleted. */
+  /** Withdrawing and deleting are separate steps: an article that is still public cannot be deleted here. `PublishingService.start` does both. */
   async remove(who: Identity, id: string, etag: string) {
     const { row } = await this.expect(who, id, etag, 'delete');
     const at = this.now().toISOString();

@@ -6,7 +6,7 @@ import { newTranslation, slugify } from '../news/draft';
 import { highlight } from '../news/highlight';
 import { next } from '../news/lifecycle';
 import { inspectMarkdown, renderMarkdown, youtubeId } from '../news/markdown';
-import { statuses } from '../news/schema';
+import { statuses, showsAiNotice } from '../news/schema';
 import { validateDocument } from '../news/validate';
 import { renderSchemas } from '../scripts/write-schema';
 import { article, markdown } from './helpers';
@@ -91,10 +91,38 @@ test('markdown never produces executable or remote content', () => {
 test('YouTube links become a facade that loads nothing by itself', () => {
   for (const url of ['https://www.youtube.com/watch?v=abcdefghijk', 'https://youtu.be/abcdefghijk', 'https://www.youtube.com/shorts/abcdefghijk'])
     assert.equal(youtubeId(url), 'abcdefghijk');
-  assert.equal(youtubeId('https://youtube.com.evil.example/watch?v=abcdefghijk'), null);
+  for (const url of [
+    'https://youtube.com/watch?v=abcdefghijk', 'https://m.youtube.com/watch?v=abcdefghijk', 'https://www.youtube.com/watch?list=PL1&v=abcdefghijk&t=1m30s',
+    'https://www.youtube.com/watch?v=abcdefghijk&ab_channel=한글', 'https://youtu.be/abcdefghijk?si=x_1-Z', 'https://www.youtube.com/live/abcdefghijk?feature=share', 'https://www.youtube.com/embed/abcdefghijk',
+  ]) assert.ok(render('위\n' + url + '\n아래').includes('data-youtube="abcdefghijk"'), url);
+  for (const url of ['https://youtube.com.evil.example/watch?v=abcdefghijk', 'http://www.youtube.com/watch?v=abcdefghijk', 'https://a@youtu.be/abcdefghijk', 'https://youtu.be/short', 'https://www.youtube.com/@channel'])
+    assert.equal(youtubeId(url), null, url);
   const html = render('https://www.youtube.com/watch?v=abcdefghijk');
   assert.ok(html.includes('data-youtube="abcdefghijk"'));
   assert.doesNotMatch(html, /<iframe|ytimg/);
+});
+
+test('images and videos keep their own block wherever they stand', () => {
+  const image = `![Alt](media:${id} "Cap")`;
+  const video = 'https://youtu.be/abcdefghijk';
+  const count = (html: string, part: string) => html.split(part).length - 1;
+  for (const body of [`${image}\n\n${video}`, `Above\n${image}\n${video}\nBelow`, `Above  \n${image}  \n${video}  \nBelow`, `- Item\n\n  ${image}\n  ${video}\n- Next`, `- Item\n  ${image}\n  ${video}`, `> Quote\n> ${image}\n> ${video}`]) {
+    const html = render(body);
+    assert.equal(count(html, '<figcaption>Cap</figcaption></figure>'), 1, body);
+    assert.equal(count(html, 'data-youtube="abcdefghijk"'), 1, body);
+    // A figure or div inside a paragraph is invalid, and browsers would tear the page apart.
+    assert.doesNotMatch(html, /<p>(?:(?!<\/p>)[\s\S])*<(?:figure|div)/, body);
+    for (const tag of ['p', 'figure', 'div', 'ul', 'li', 'blockquote']) assert.equal((html.match(new RegExp(`<${tag}[ >]`, 'g')) ?? []).length, count(html, `</${tag}>`), tag + ' in ' + body);
+    for (const text of ['Above', 'Below', 'Item', 'Next', 'Quote']) if (body.includes(text)) assert.ok(html.includes(text), text);
+  }
+  assert.equal(count(render(`${image}\n${image}`), '<figure>'), 2);
+  // Within a sentence both stay where they were written.
+  assert.match(render(`See ${image} here`), /^<p>See <img[^>]+> here<\/p>/);
+  assert.match(render(`See ${video} here`), /^<p>See <a /);
+  assert.equal(render('One\ntwo **three\nfour**'), '<p>One\ntwo <strong>three\nfour</strong></p>\n');
+  const clip = render(`![Clip](media:${'b'.repeat(32)}.mp4)`);
+  assert.ok(clip.includes('download') && !clip.includes('<img'));
+  assert.ok(codes({}, `![Clip](media:${'b'.repeat(32)}.mp4)`).includes('image.not_image'));
 });
 
 test('validation reports each publishing rule', () => {
@@ -134,6 +162,22 @@ test('publishing is reachable only through approval', () => {
   assert.deepEqual(statuses.filter((s) => next(s, 'approve')), ['draft', 'review']);
   assert.deepEqual(statuses.filter((s) => !next(s, 'edit')), ['publishing']);
   assert.equal(next('publishing', 'failed'), 'approved');
+});
+
+test('the note about AI is shown unless someone turned it off', async () => {
+  const origin = { tool: 'x', artifactId: 'x', aiAssisted: true };
+  assert.deepEqual(
+    [{}, { origin }, { origin: { ...origin, aiAssisted: false } }, { aiNotice: false }, { origin, aiNotice: false }, { origin: { ...origin, aiAssisted: false }, aiNotice: true }].map((change) => showsAiNotice(article(change))),
+    [true, true, false, false, false, true],
+  );
+  assert.ok(codes({ origin, aiNotice: false }).includes('ai.notice_hidden'));
+  assert.ok(!codes({ aiNotice: false }).includes('ai.notice_hidden'));
+  assert.equal(newTranslation(article({ aiNotice: false }), 'ko').aiNotice, false);
+  // Articles approved before the field existed must keep their hash.
+  assert.ok(!('aiNotice' in parseDocument(markdown()).article));
+  const doc = { article: article({ aiNotice: false }), body: 'x' };
+  assert.equal(parseDocument(serializeDocument(doc)).article.aiNotice, false);
+  assert.notEqual(await contentHash(doc), await contentHash({ ...doc, article: { ...doc.article, aiNotice: true } }));
 });
 
 test('a new translation starts without text', () => {

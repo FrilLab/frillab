@@ -14,6 +14,8 @@ type Item = {
   title: string;
   /** What the live site must report before the job counts as done. Empty for a withdrawal. */
   contentHash: string;
+  /** The article is deleted once its withdrawal is confirmed. */
+  remove: boolean;
 };
 export type PublishJob = {
   id: string;
@@ -56,10 +58,10 @@ export class PublishingService {
   private async withItems(rows: Row[]): Promise<(PublishJob & Row)[]> {
     if (!rows.length) return [];
     const { results } = await this.db
-      .prepare('SELECT publication_id AS job, post_id AS id, action, title, content_hash AS contentHash FROM publication_items WHERE publication_id IN (SELECT value FROM json_each(?))')
+      .prepare('SELECT publication_id AS job, post_id AS id, action, title, content_hash AS contentHash, remove FROM publication_items WHERE publication_id IN (SELECT value FROM json_each(?))')
       .bind(JSON.stringify(rows.map((row) => row.id)))
-      .all<Item & { job: string }>();
-    return rows.map((row) => ({ ...row, items: results.filter((item) => item.job === row.id).map(({ job: _job, ...item }) => item) }));
+      .all<Omit<Item, 'remove'> & { job: string; remove: number }>();
+    return rows.map((row) => ({ ...row, items: results.filter((item) => item.job === row.id).map(({ job: _job, ...item }) => ({ ...item, remove: Boolean(item.remove) })) }));
   }
   private async load(id: string) {
     const row = await this.db.prepare(SELECT + ' WHERE j.id = ?').bind(id).first<Row>();
@@ -84,16 +86,19 @@ export class PublishingService {
     return { items: (await this.withItems(items)).map(({ ref: _ref, releasedAt: _at, ...job }): PublishJob => job), more };
   }
 
-  async start(who: Identity, ids: string[], action: Item['action']): Promise<PublishJob> {
+  /** `delete` is a withdrawal that ends with deleting the article. Until the site confirms it, everything is kept. */
+  async start(who: Identity, ids: string[], request: Item['action'] | 'delete'): Promise<PublishJob> {
+    const remove = request === 'delete';
+    const action = remove ? 'archive' : request;
     if (!ids.length || ids.length > 50 || new Set(ids).size !== ids.length) throw new ApiError(422, 'publish.empty');
     await this.recover();
     const at = this.now().toISOString();
     const items: Prepared[] = [];
-    for (const id of ids) items.push(await (action === 'publish' ? this.preparePublish(who, id, at) : this.prepareArchive(who, id)));
+    for (const id of ids) items.push(await (action === 'publish' ? this.preparePublish(who, id, at) : this.prepareArchive(who, id, remove)));
 
     const jobId = at.slice(0, 19).replace(/\D/g, '') + '-' + crypto.randomUUID().slice(0, 6);
     const [first] = items;
-    const title = `content(news): ${action} ` + (items.length === 1 ? Object.keys(first.files).at(-1)!.slice('content/news/'.length, -3) : `${items.length} articles`);
+    const title = `content(news): ${request} ` + (items.length === 1 ? Object.keys(first.files).at(-1)!.slice('content/news/'.length, -3) : `${items.length} articles`);
     try {
       // All or nothing: the job, its fixed revisions and the lock on every article.
       await this.db.batch([
@@ -102,8 +107,8 @@ export class PublishingService {
           const post = postAt(item.id, item.version);
           return [
             this.db
-              .prepare(`INSERT INTO publication_items (publication_id, post_id, revision_id, action, title, content_hash, previous_status) VALUES (?, ${post.sql}, ?, ?, ?, ?, ?)`)
-              .bind(jobId, ...post.values, item.revision, action, item.title, item.contentHash, item.previous),
+              .prepare(`INSERT INTO publication_items (publication_id, post_id, revision_id, action, title, content_hash, previous_status, remove) VALUES (?, ${post.sql}, ?, ?, ?, ?, ?, ?)`)
+              .bind(jobId, ...post.values, item.revision, action, item.title, item.contentHash, item.previous, Number(remove)),
             this.db.prepare("UPDATE posts SET status = 'publishing', last_error = NULL, version = version + 1 WHERE id = ?").bind(item.id),
             audit(this.db, at, who.id, action, 'post', item.id, jobId),
           ];
@@ -152,16 +157,19 @@ export class PublishingService {
     const issues = await this.articles.validate({ article, body }, { links: false });
     if (hasErrors(issues)) throw new ApiError(422, 'article.invalid', { issues, detail: id });
     return {
-      id, action: 'publish', title: article.title, contentHash: hash, revision: row.current_revision_id, version: row.version, previous: row.status,
+      id, action: 'publish', remove: false, title: article.title, contentHash: hash, revision: row.current_revision_id, version: row.version, previous: row.status,
       files: { ...(moved ? { [pathOf(row.language, moved)]: null } : {}), [pathOf(row.language, row.slug)]: serializeDocument({ article, body }) },
     };
   }
-  private async prepareArchive(who: Identity, id: string): Promise<Prepared> {
+  private async prepareArchive(who: Identity, id: string, remove: boolean): Promise<Prepared> {
     const { row, article } = await this.articles.load(id);
     if (!row.published_revision_id) throw new ApiError(409, 'publish.not_published', { detail: id });
-    demand(who, 'archive', { authorId: row.author_id, status: row.status, live: true });
+    const target = { authorId: row.author_id, status: row.status, live: true };
+    demand(who, 'archive', target);
+    // Judged as it will be then: withdrawn.
+    if (remove) demand(who, 'delete', { ...target, live: false });
     return {
-      id, action: 'archive', title: article.title, contentHash: '', revision: row.published_revision_id, version: row.version, previous: row.status,
+      id, action: 'archive', remove, title: article.title, contentHash: '', revision: row.published_revision_id, version: row.version, previous: row.status,
       files: { [pathOf(row.language, row.published_slug!)]: null },
     };
   }
@@ -202,6 +210,9 @@ export class PublishingService {
 
   private async finish(id: string) {
     const items = (action: string) => `(SELECT post_id FROM publication_items WHERE publication_id = ?1 AND action = '${action}' AND EXISTS (SELECT 1 FROM publications WHERE id = ?1 AND active = 1))`;
+    const at = this.now().toISOString();
+    /** Withdrawn by the statement before, in the same transaction. */
+    const removed = `(SELECT id FROM posts WHERE status = 'archived' AND published_revision_id IS NULL AND id IN (SELECT post_id FROM publication_items WHERE publication_id = ?1 AND remove = 1 AND EXISTS (SELECT 1 FROM publications WHERE id = ?1 AND active = 1)))`;
     await this.db.batch([
       // The replaced address keeps leading to the article, and its present one is no longer an old one.
       this.db
@@ -218,10 +229,18 @@ export class PublishingService {
       this.db
         .prepare(`UPDATE posts SET status = 'archived', published_revision_id = NULL, published_slug = NULL, version = version + 1 WHERE status = 'publishing' AND id IN ${items('archive')}`)
         .bind(id),
+      this.db
+        .prepare(
+          `INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail, created_at)
+           SELECT lower(hex(randomblob(16))), (SELECT requested_by FROM publications WHERE id = ?1), 'delete', 'post', id, ?1, ?2 FROM posts WHERE id IN ${removed}`,
+        )
+        .bind(id, at),
+      this.db.prepare(`INSERT OR REPLACE INTO loose_objects (key, created_at) SELECT content_key, ?2 FROM post_revisions WHERE post_id IN ${removed}`).bind(id, at),
+      this.db.prepare(`DELETE FROM posts WHERE id IN ${removed}`).bind(id),
       // Opened again in case another run closed them meanwhile. The next statement closes what no public article uses.
       this.media.expose(id),
       this.media.hideUnused(),
-      this.db.prepare("UPDATE publications SET status = 'done', active = NULL, completed_at = ? WHERE id = ? AND active = 1").bind(this.now().toISOString(), id),
+      this.db.prepare("UPDATE publications SET status = 'done', active = NULL, completed_at = ? WHERE id = ? AND active = 1").bind(at, id),
     ]);
   }
 

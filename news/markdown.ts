@@ -9,9 +9,20 @@ export type RenderOptions = {
   labels?: { playVideo: string };
 };
 
-const youtubePattern =
-  /^https:\/\/(?:www\.youtube\.com\/watch\?v=|youtu\.be\/|www\.youtube\.com\/shorts\/)([\w-]{11})(?:[?&][\w=&-]*)?$/;
-export const youtubeId = (url: string) => youtubePattern.exec(url.trim())?.[1] ?? null;
+/** Every address YouTube itself hands out: watch pages with any parameters, short links, Shorts, live and embeds. */
+export function youtubeId(value: string): string | null {
+  const text = value.trim();
+  if (/[\s"'<>\\]/.test(text) || !URL.canParse(text)) return null;
+  const url = new URL(text);
+  if (url.protocol !== 'https:' || url.port || url.username) return null;
+  const id =
+    url.hostname === 'youtu.be'
+      ? url.pathname.slice(1)
+      : /^(?:www\.|m\.)?youtube\.com$/.test(url.hostname)
+        ? url.pathname === '/watch' ? url.searchParams.get('v') : /^\/(?:shorts|live|embed)\/([^/]+)\/?$/.exec(url.pathname)?.[1]
+        : null;
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
+}
 
 export const escapeHtml = (value: string) =>
   value
@@ -35,6 +46,61 @@ const mediaRef = (url: string) => {
   const id = url.startsWith('media:') ? url.slice(6) : '';
   return mediaIdPattern.test(id) ? id : null;
 };
+
+const isImageFile = (id: string) => /\.(?:webp|avif|jpg|png|gif|svg)$/.test(id);
+
+type Token = ReturnType<InstanceType<typeof MarkdownIt>['parse']>[number];
+/** The video of a line that is nothing but a YouTube address. */
+const videoOf = (line: Token[]) =>
+  line.length === 3 && line[0].type === 'link_open' && line[0].markup === 'linkify' ? youtubeId(String(line[0].attrGet('href') ?? '')) : null;
+const isBlank = (token: Token) => token.type === 'text' && !token.content.trim();
+
+/**
+ * Gives every image and video that has a line to itself its own block, also directly
+ * below text, next to another one, or in a list. Writers often leave out the blank line.
+ */
+function separateMedia(tokens: Token[], play: string): Token[] {
+  const copy = (token: Token, change: Partial<Token>): Token => Object.assign(Object.create(Object.getPrototypeOf(token)), token, change);
+  return tokens.flatMap((open, i) => {
+    const inline = tokens[i + 1];
+    if (tokens[i - 1]?.type === 'paragraph_open' || tokens[i - 2]?.type === 'paragraph_open') return [];
+    if (open.type !== 'paragraph_open') return [open];
+    const close = tokens[i + 2];
+    const lines: Token[][] = [[]];
+    let depth = 0;
+    for (const token of inline.children ?? []) {
+      depth += token.nesting;
+      if (depth === 0 && (token.type === 'softbreak' || token.type === 'hardbreak')) lines.push([token]);
+      else lines.at(-1)!.push(token);
+    }
+    const result: Token[] = [];
+    let text: Token[] = [];
+    const flush = () => {
+      // The break before the first line of a paragraph has nothing to separate.
+      while (text.length && (/break$/.test(text[0].type) || isBlank(text[0]))) text = text.slice(1);
+      if (text.length) result.push(open, copy(inline, { children: text }), close);
+      text = [];
+    };
+    for (const line of lines) {
+      const content = line.filter((token) => !/break$/.test(token.type) && !isBlank(token));
+      const video = videoOf(content);
+      const image = content.length === 1 && content[0].type === 'image' ? content[0] : null;
+      if (video) {
+        flush();
+        result.push(copy(inline, { type: 'html_block', content: youtubeFacade(video, 'YouTube', play), children: null }));
+      } else if (image) {
+        flush();
+        const caption = String(image.attrGet('title') ?? '');
+        const children = caption
+          ? [image, copy(image, { type: 'html_inline', content: `<figcaption>${escapeHtml(caption)}</figcaption>`, children: null })]
+          : [image];
+        result.push(copy(open, { tag: 'figure', hidden: false }), copy(inline, { children }), copy(close, { tag: 'figure', hidden: false }));
+      } else text.push(...line);
+    }
+    flush();
+    return result;
+  });
+}
 
 function slugger() {
   const used = new Map<string, number>();
@@ -98,35 +164,14 @@ export function renderMarkdown(body: string, options: RenderOptions) {
     const alt = escapeHtml(tokens[i].content);
     // Remote images would leak readers' addresses and are blocked by the CSP anyway.
     if (!id) return `<em>${alt}</em>`;
+    // A clip or PDF written like an image would show as a broken picture.
+    if (!isImageFile(id)) return `<a href="${escapeHtml(options.mediaUrl(id))}" download="${escapeHtml(options.media?.(id)?.name ?? '')}">${alt || id}</a>`;
     const info = options.media?.(id);
     const size = info?.width && info.height ? ` width="${info.width}" height="${info.height}"` : '';
     return `<img src="${escapeHtml(options.mediaUrl(id))}" alt="${alt}"${size} loading="lazy" decoding="async">`;
   };
 
-  const tokens = md.parse(body, {});
-  for (let i = 0; i + 2 < tokens.length; i++) {
-    if (tokens[i].type !== 'paragraph_open' || tokens[i].level !== 0) continue;
-    const inline = tokens[i + 1];
-    const children = inline.children ?? [];
-    const only = children.length === 1 ? children[0] : null;
-    const video = youtubeId(inline.content);
-    if (video) {
-      inline.type = 'html_block';
-      inline.content = youtubeFacade(video, 'YouTube', play);
-      tokens[i].hidden = tokens[i + 2].hidden = true;
-    } else if (only?.type === 'image') {
-      const caption = String(only.attrGet('title') ?? '');
-      tokens[i].tag = tokens[i + 2].tag = 'figure';
-      if (caption) {
-        const extra = Object.assign(Object.create(Object.getPrototypeOf(only)), only, {
-          type: 'html_inline',
-          content: `<figcaption>${escapeHtml(caption)}</figcaption>`,
-          children: null,
-        });
-        children.push(extra);
-      }
-    }
-  }
+  const tokens = separateMedia(md.parse(body, {}), play);
   const html = md.renderer.render(tokens, md.options, {});
   return { html, headings };
 }
@@ -137,6 +182,8 @@ export type References = {
   externalImages: string[];
   invalidMedia: string[];
   imagesWithoutAlt: number;
+  /** Files that are not images but are written like one. */
+  filesAsImages: string[];
   hasTitleHeading: boolean;
   rawHtml: boolean;
   blockedLinks: boolean;
@@ -150,6 +197,7 @@ export function inspectMarkdown(body: string): References {
   const links = new Set<string>();
   const externalImages = new Set<string>();
   const invalidMedia = new Set<string>();
+  const filesAsImages = new Set<string>();
   const words: string[] = [];
   let imagesWithoutAlt = 0;
   let hasTitleHeading = false;
@@ -160,8 +208,10 @@ export function inspectMarkdown(body: string): References {
     if (token.type === 'image') {
       const src = String(token.attrGet('src') ?? '');
       const id = mediaRef(src);
-      if (id) media.add(id);
-      else if (src.startsWith('media:')) invalidMedia.add(src);
+      if (id) {
+        media.add(id);
+        if (!isImageFile(id)) filesAsImages.add(id);
+      } else if (src.startsWith('media:')) invalidMedia.add(src);
       else externalImages.add(src);
       if (!token.content.trim()) imagesWithoutAlt++;
     }
@@ -187,6 +237,7 @@ export function inspectMarkdown(body: string): References {
     externalImages: [...externalImages],
     invalidMedia: [...invalidMedia],
     imagesWithoutAlt,
+    filesAsImages: [...filesAsImages],
     hasTitleHeading,
     rawHtml,
     blockedLinks,

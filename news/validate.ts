@@ -48,6 +48,7 @@ export function validateDocument(doc: Document, context: ValidationContext): Iss
   if (refs.rawHtml) add('warning', 'body.raw_html', 'body');
   if (refs.blockedLinks) add('error', 'body.unsafe_link', 'body');
   if (refs.imagesWithoutAlt) add('error', 'image.alt_missing', 'body');
+  for (const id of refs.filesAsImages) add('warning', 'image.not_image', 'body', id);
   for (const url of refs.externalImages) add('error', 'image.external', 'body', url);
   for (const url of refs.invalidMedia) add('error', 'media.invalid', 'body', url);
 
@@ -68,6 +69,8 @@ export function validateDocument(doc: Document, context: ValidationContext): Iss
   const urls = article.sources.map((s) => s.url);
   if (new Set(urls).size !== urls.length) add('warning', 'sources.duplicate', 'sources');
   if (article.origin && !article.origin.license) add('warning', 'origin.license_missing', 'origin');
+
+  if (article.origin?.aiAssisted && article.aiNotice === false) add('warning', 'ai.notice_hidden', 'aiNotice');
 
   if (article.updatedAt < article.createdAt) add('error', 'date.order', 'updatedAt');
   if (article.publishedAt && Date.parse(article.publishedAt) > context.now.getTime())

@@ -304,6 +304,10 @@
           "type": "null"
         }
       ]
+    },
+    "aiNotice": {
+      "description": "Whether readers see the note about AI assistance. Without it, origin.aiAssisted decides; without both, the note is shown.",
+      "type": "boolean"
     }
   },
   "required": [

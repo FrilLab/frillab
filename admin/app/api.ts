@@ -71,7 +71,11 @@ export const api = {
   create: (article: Article, body: string) => call<Stored>('POST', '/articles', { body: { article, body } }),
   save: (id: string, etag: string, article: Article, body: string, autosave: boolean) =>
     call<Stored>('PUT', '/articles/' + id, { etag, body: { article, body, autosave } }),
-  remove: (id: string, etag: string) => call('DELETE', '/articles/' + id, { etag }),
+  /** Deletes whatever version is there now: the person has confirmed that all of it should go. */
+  removeLatest: async (id: string) => {
+    const { etag } = await call<Stored>('GET', '/articles/' + id);
+    await call('DELETE', '/articles/' + id, { etag });
+  },
   import: (markdown: string) => call<{ id: string; issues: Issue[] }>('POST', '/articles/import', { body: { markdown } }),
   submit: (id: string, etag: string) => call<Stored>('POST', `/articles/${id}/submit`, { etag }),
   approve: (id: string, etag: string, contentHash: string, sourcesConfirmed: boolean) =>
@@ -80,7 +84,7 @@ export const api = {
   history: (id: string) => call<{ revisions: RevisionInfo[]; events: AuditEvent[] }>('GET', `/articles/${id}/history`),
   revision: (id: string, key: string) => call<Revision>('GET', `/articles/${id}/history/${key}`),
   restore: (id: string, etag: string, key: string) => call<Stored>('POST', `/articles/${id}/history/${key}`, { etag }),
-  publish: (ids: string[], action: 'publish' | 'archive', key: string) => call<PublishJob>('POST', '/publish', { body: { ids, action }, key }),
+  publish: (ids: string[], action: 'publish' | 'archive' | 'delete', key: string) => call<PublishJob>('POST', '/publish', { body: { ids, action }, key }),
   jobs: (page: number) => call<Page<PublishJob>>('GET', '/publish' + search({ page })),
   refreshJob: (id: string) => call<PublishJob>('POST', `/publish/${id}/refresh`),
   cancelJob: (id: string) => call<PublishJob>('POST', `/publish/${id}/cancel`),

@@ -4,16 +4,19 @@ import { ArticleView } from '../../src/news/article';
 import { newsCopy, newsHome } from '../../src/news/copy';
 import { newArticle, newTranslation, slugify } from '../../news/draft';
 import { renderMarkdown, youtubeId } from '../../news/markdown';
-import { type Article, categories, newsLocales, type NewsLocale, topics } from '../../news/schema';
+import { type Article, categories, newsLocales, type NewsLocale, showsAiNotice, topics } from '../../news/schema';
 import { api, exportFile, type Library, mediaFile, type MediaRecord, type PublishJob, RequestError, type Stored } from './api';
 import { explain, statusNames } from './copy';
 import { JobNotice, useJob } from './dashboard';
+import { FileDrop, isMarkdown } from './file-drop';
 import { HistoryPanel } from './history';
 import { MediaGrid } from './media';
+import { Split } from './split';
 import { Field, IconButton, Link, navigate, Notice, Pager, useCopy, useSession, useTitle } from './ui';
 import { useUploads } from './uploads';
 import { UploadList } from './uploads-view';
-import { type Draft, unsentDraft, useDocument } from './use-document';
+import { type Draft, forgetBackup, unsentDraft, useDocument } from './use-document';
+import { bodyStart, pastedDocument, useSource } from './use-source';
 
 export function EditorPage({ id }: { id: string }) {
   const [t, locale] = useCopy();
@@ -41,6 +44,8 @@ export function EditorPage({ id }: { id: string }) {
   return <Editor initial={loaded.draft} loaded={loaded.stored} />;
 }
 
+const viewKey = 'frillab:editor-view';
+type View = 'form' | 'source';
 type Highlighter = (code: string, language: string) => string | null;
 
 function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) {
@@ -50,6 +55,12 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
   const { draft, stored, state, edit } = doc;
   const { article, body } = draft;
   useTitle(article.title || t.untitled);
+  const [view, setView] = useState<View>(() => (localStorage.getItem(viewKey) === 'source' ? 'source' : 'form'));
+  const source = useSource(draft, stored, edit);
+  /** Text that is not a document yet. Nothing may be saved or published as if it were. */
+  const broken = view === 'source' && source.issues.length > 0;
+  /** Counts pasted documents: fields that keep their own text start again. */
+  const [pasted, setPasted] = useState(0);
   const [pane, setPane] = useState<'write' | 'preview'>('write');
   const [panel, setPanel] = useState<'history' | 'library' | 'cover' | 'changes' | null>(null);
   const [library, setLibrary] = useState<Library | null>(null);
@@ -76,8 +87,30 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
     if (body.includes('```') && !highlight) void import('../../news/highlight').then((m) => setHighlight({ run: m.highlight }));
   }, [body, highlight]);
 
+  useEffect(() => {
+    if (!broken) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    addEventListener('beforeunload', warn);
+    return () => removeEventListener('beforeunload', warn);
+  }, [broken]);
+  const leaveSource = () => {
+    if (broken && !confirm(t.leaveSource)) return false;
+    if (broken) source.reset();
+    return true;
+  };
+  const show = (next: View) => {
+    if (next === view || !leaveSource()) return;
+    localStorage.setItem(viewKey, next);
+    setPanel(null);
+    setView(next);
+  };
+
   const updateJob = (next: PublishJob) => {
     setJob(next);
+    if (next.state === 'done' && next.items.some((item) => item.id === article.id && item.remove)) {
+      forgetBackup(article.id);
+      return navigate('/admin/news');
+    }
     if (next.state === 'done' || next.state === 'failed') void api.article(article.id).then((latest) => doc.accept(latest, true));
   };
   useJob(job, updateJob);
@@ -94,6 +127,26 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
       }
     }
     setBusy(false);
+  };
+  /** Public, and this person may take it down. */
+  const live = Boolean(stored?.actions.includes('archive'));
+  /** Not through `act`: text that cannot be saved must not stand in the way of deleting it. */
+  const remove = async () => {
+    if (!confirm(live ? t.confirmDeleteLive : t.confirmDelete)) return;
+    setBusy(true);
+    try {
+      if (live) {
+        await doc.step(async () => setJob(await api.publish([article.id], 'delete', crypto.randomUUID())));
+        doc.accept(await api.article(article.id), true);
+        return setBusy(false);
+      }
+      await doc.step(() => api.removeLatest(article.id));
+      forgetBackup(article.id);
+      navigate('/admin/news');
+    } catch (e) {
+      doc.setError(e as RequestError);
+      setBusy(false);
+    }
   };
   const approve = async (saved: Stored) => {
     try {
@@ -119,30 +172,27 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
       return api.article(saved.article.id);
     });
 
-  const insert = useCallback(
-    (before: string, after = '', block = false) => {
+  const insert = (before: string, after = '', block = false) => {
       const input = area.current;
       const text = input?.value ?? '';
-      const [start, end] = input ? [input.selectionStart, input.selectionEnd] : [text.length, text.length];
+      const inBody = input && (view === 'form' || input.selectionStart >= bodyStart(text));
+      const [start, end] = inBody ? [input.selectionStart, input.selectionEnd] : [text.length, text.length];
       const lead = block && start > 0 && !text.slice(0, start).endsWith('\n\n') ? (text[start - 1] === '\n' ? '\n' : '\n\n') : '';
       const picked = text.slice(start, end);
-      edit(null, text.slice(0, start) + lead + before + picked + after + text.slice(end));
+      const next = text.slice(0, start) + lead + before + picked + after + text.slice(end);
+      if (view === 'source') source.write(next);
+      else edit(null, next);
       const caret = start + lead.length + before.length;
       requestAnimationFrame(() => {
         input?.focus();
         input?.setSelectionRange(caret, caret + picked.length);
       });
-    },
-    [edit],
-  );
-  const place = useCallback(
-    (media: MediaRecord, alt: string, cover: boolean) => {
+  };
+  const place = (media: MediaRecord, alt: string, cover: boolean) => {
       if (cover) edit({ cover: { media: media.id, alt } });
       else if (media.kind === 'image' || media.kind === 'svg') insert(`![${alt.replace(/[[\]\\]/g, '')}](media:${media.id})\n\n`, '', true);
       else insert(`[${media.name.replace(/[[\]\\]/g, '')}](media:${media.id})`);
-    },
-    [edit, insert],
-  );
+  };
   const uploads = useUploads((media, item) => place(media, item.alt || media.alt, item.target === 'cover'));
   const loadLibrary = (target: typeof panel, page: number) => {
     setLibraryPage(page);
@@ -153,8 +203,24 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
     if (next === 'library' || next === 'cover') loadLibrary(next, 1);
   };
 
+  /** Only on an untouched new article, where nothing can be lost by opening another one. */
+  const untouched = !stored && state === 'saved' && !doc.backup && !uploads.items.length;
+  const importFile = (files: File[]) => {
+    if (files.length !== 1 || !isMarkdown(files[0])) return false;
+    void files[0].text().then(api.import).then(({ id }) => navigate('/admin/news/' + id), doc.setError);
+    return true;
+  };
+
   const onPaste = (event: ClipboardEvent) => {
     const files = [...event.clipboardData.files];
+    const document = untouched ? pastedDocument(event.clipboardData.getData('text/plain')) : null;
+    if (document) {
+      event.preventDefault();
+      // With a mistake in it, the text is shown where it can be corrected.
+      if (!source.write(document)) setView('source');
+      setPasted(pasted + 1);
+      return;
+    }
     if (!files.length) return;
     event.preventDefault();
     uploads.add(files, 'article');
@@ -162,7 +228,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
   const onKeyDown = (event: KeyboardEvent) => {
     if (!(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
     const key = event.key.toLowerCase();
-    if (key === 's') void doc.save(false);
+    if (key === 's') void (broken || doc.save(false));
     else if (event.target === area.current && key === 'b') insert('**', '**');
     else if (event.target === area.current && key === 'k') insert('[', '](https://)');
     else return;
@@ -175,29 +241,31 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
 
   return (
     <div className="editor" onKeyDown={onKeyDown}>
+      {untouched && <FileDrop take={importFile} />}
       <div className="editor-bar">
-        <IconButton name="back" label={t.back} onClick={() => navigate('/admin/news')} />
+        <IconButton name="back" label={t.back} onClick={() => leaveSource() && navigate('/admin/news')} />
         <p className="editor-state" role="status">
           <span data-status={status}>{statusNames[locale][status]}</span>
-          <span data-testid="save-state">{locked && status !== 'publishing' ? t.readOnly : saveLabel}</span>
+          <span data-testid="save-state">{locked && status !== 'publishing' ? t.readOnly : broken ? t.saveFailed : saveLabel}</span>
         </p>
         <div className="actions">
           <Button className="pane-toggle" variant="ghost" size="sm" aria-pressed={pane === 'preview'} onClick={() => setPane(pane === 'write' ? 'preview' : 'write')}>
             {pane === 'write' ? t.preview : t.write}
           </Button>
           {stored && <IconButton name="history" label={t.history} aria-expanded={panel === 'history'} onClick={() => open('history')} />}
+          {(live || stored?.actions.includes('delete')) && <IconButton name="trash" label={live ? t.deleteLive : t.deleteDraft} disabled={busy} onClick={() => void remove()} />}
           {stored?.published && (
             <Button variant="ghost" size="sm" asChild>
               <a href={`${session.siteUrl}${newsHome(article.locale)}/${stored.published.slug}`} target="_blank" rel="noopener">{t.view}</a>
             </Button>
           )}
           {status !== 'draft' && may('return') && (stored?.author === session.name || status === 'archived'
-            ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => void act((s) => api.sendBack(s.article.id, s.etag))}>{t.returnDraft}</Button>
-            : <Button variant="ghost" size="sm" disabled={busy} aria-expanded={panel === 'changes'} onClick={() => open('changes')}>{t.requestChanges}</Button>)}
-          {status === 'draft' && may('submit') && <Button variant={admin ? 'ghost' : 'default'} size="sm" disabled={busy} onClick={() => void act((s) => api.submit(s.article.id, s.etag))}>{t.submit}</Button>}
-          {reviewing && <Button size="sm" disabled={busy || (checkSources && !confirmed)} onClick={() => void act(async (s) => (await approve(s)) ?? undefined)}>{t.approve}</Button>}
+            ? <Button variant="ghost" size="sm" disabled={busy || broken} onClick={() => void act((s) => api.sendBack(s.article.id, s.etag))}>{t.returnDraft}</Button>
+            : <Button variant="ghost" size="sm" disabled={busy || broken} aria-expanded={panel === 'changes'} onClick={() => open('changes')}>{t.requestChanges}</Button>)}
+          {status === 'draft' && may('submit') && <Button variant={admin ? 'ghost' : 'default'} size="sm" disabled={busy || broken} onClick={() => void act((s) => api.submit(s.article.id, s.etag))}>{t.submit}</Button>}
+          {reviewing && <Button size="sm" disabled={busy || broken || (checkSources && !confirmed)} onClick={() => void act(async (s) => (await approve(s)) ?? undefined)}>{t.approve}</Button>}
           {((status === 'draft' && admin) || (status === 'approved' && may('publish'))) && (
-            <Button size="sm" disabled={busy || (checkSources && !confirmed)} onClick={() => void publish('publish')}>{t.publish}</Button>
+            <Button size="sm" disabled={busy || broken || (checkSources && !confirmed)} onClick={() => void publish('publish')}>{t.publish}</Button>
           )}
         </div>
       </div>
@@ -227,7 +295,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
       {panel === 'changes' && (
         <form className="changes" onSubmit={(e) => { e.preventDefault(); void act((s) => api.sendBack(s.article.id, s.etag, note)).then(() => { setPanel(null); setNote(''); }); }}>
           <textarea value={note} onChange={(e) => setNote(e.target.value)} aria-label={t.changesNote} placeholder={t.changesNote} maxLength={1000} rows={2} autoFocus />
-          <Button type="submit" size="sm" disabled={busy}>{t.send}</Button>
+          <Button type="submit" size="sm" disabled={busy || broken}>{t.send}</Button>
         </form>
       )}
       {checkSources && (
@@ -262,9 +330,17 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
         </section>
       )}
 
-      <div className="panes" data-pane={pane}>
-        <fieldset className="write" disabled={locked}>
+      <div className="filters" role="group" aria-label={t.writeView}>
+        {(['form', 'source'] as const).map((key) => (
+          <button key={key} type="button" aria-pressed={view === key} onClick={() => show(key)}>{key === 'form' ? t.formView : t.sourceView}</button>
+        ))}
+      </div>
+      <Split
+        pane={pane}
+        left={<fieldset className="write" disabled={locked}>
           <legend className="sr-only">{t.write}</legend>
+          {view === 'form' && (
+            <>
           <textarea
             className="title-input" rows={1} aria-label={t.title} placeholder={t.title} value={article.title} maxLength={160}
             onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.preventDefault()}
@@ -275,7 +351,9 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
             }}
           />
           <textarea className="summary-input" rows={2} aria-label={t.description} placeholder={t.description} value={article.description} maxLength={320} onChange={(e) => edit({ description: e.target.value })} />
-          <Details article={article} stored={stored} edit={edit} onCoverFile={(f) => uploads.add(f, 'cover')} onCoverLibrary={() => open('cover')} onError={doc.setError} />
+          <Details key={pasted} article={article} stored={stored} edit={edit} onCoverFile={(f) => uploads.add(f, 'cover')} onCoverLibrary={() => open('cover')} onError={doc.setError} />
+            </>
+          )}
           <div className="format" role="toolbar" aria-label={t.body}>
             <IconButton name="heading" label={t.heading} onClick={() => insert('## ', '', true)} />
             <IconButton name="bold" label={t.bold + ' (⌘B)'} onClick={() => insert('**', '**')} />
@@ -292,9 +370,19 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
             </Button>
             <IconButton name="library" label={t.library} aria-expanded={panel === 'library'} onClick={() => open('library')} />
           </div>
+          {broken && (
+            <Notice tone="error">
+              <div>
+                <strong>{t.sourceBroken}</strong>
+                <ul>{source.issues.map((i, n) => <li key={n}>{explain(locale, i.code, [i.path, i.detail].filter(Boolean).join(' '))}</li>)}</ul>
+              </div>
+            </Notice>
+          )}
           <textarea
-            ref={area} className="body-input" aria-label={t.body} placeholder={t.body} value={body} spellCheck
-            onChange={(e) => edit(null, e.target.value)} onPaste={onPaste}
+            ref={area} className="body-input" spellCheck={view === 'form'}
+            aria-label={view === 'form' ? t.body : t.sourceView} placeholder={view === 'form' ? t.body : undefined}
+            value={view === 'form' ? body : source.text}
+            onChange={(e) => (view === 'form' ? edit(null, e.target.value) : source.write(e.target.value))} onPaste={onPaste}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               if (!e.dataTransfer.files.length) return;
@@ -302,15 +390,14 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
               uploads.add(e.dataTransfer.files, 'article');
             }}
           />
-        </fieldset>
-        <Preview article={article} body={body} highlight={highlight?.run} />
-      </div>
+        </fieldset>}
+        right={<Preview article={article} body={body} highlight={highlight?.run} />}
+      />
 
       {stored && status !== 'publishing' && (
         <p className="editor-end">
           <Button variant="ghost" size="sm" asChild><a href={exportFile(article.id)} download>{t.export}</a></Button>
-          {stored.actions.includes('archive') && <Button variant="ghost" size="sm" disabled={busy} onClick={() => confirm(t.confirmArchive) && void publish('archive')}>{t.archive}</Button>}
-          {stored.actions.includes('delete') && <Button variant="ghost" size="sm" disabled={busy} onClick={() => confirm(t.confirmDelete) && void act(async (s) => { await api.remove(s.article.id, s.etag); navigate('/admin/news'); })}>{t.deleteDraft}</Button>}
+          {stored.actions.includes('archive') && <Button variant="ghost" size="sm" disabled={busy || broken} onClick={() => confirm(t.confirmArchive) && void publish('archive')}>{t.archive}</Button>}
         </p>
       )}
       {/* Last and sticky: it stays at the bottom of the window, next to wherever the author is writing. */}
@@ -444,6 +531,11 @@ function Details({ article, stored, edit, onCoverFile, onCoverLibrary, onError }
           </div>
         ))}
         <Button variant="ghost" size="sm" onClick={() => edit({ sources: [...sources, { title: '', url: '', accessedAt: new Date().toISOString().slice(0, 10) }] })}>+ {t.addSource}</Button>
+      </div>
+
+      <div className="field">
+        <span>{t.aiNotice}</span>
+        <label className="check"><input type="checkbox" checked={showsAiNotice(article)} onChange={(e) => edit({ aiNotice: e.target.checked })} /> {newsCopy[article.locale].aiAssisted}</label>
       </div>
 
       {origin && (
