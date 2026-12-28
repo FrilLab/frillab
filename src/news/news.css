@@ -165,7 +165,6 @@ header a[aria-current='page'] {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 1.5rem;
-  max-width: 44rem;
   margin-top: 2.5rem;
   padding-block: 1rem;
   border-block: 1px solid var(--border);
@@ -191,12 +190,10 @@ header a[aria-current='page'] {
   color: var(--muted-foreground);
 }
 
-.article-head,
-.article-section,
-.article > .article-note,
-.article-tags,
-.article-share {
+/* One centred column. With a table of contents, the two are centred together. */
+.article-page {
   max-width: 44rem;
+  margin-inline: auto;
 }
 .article-meta {
   display: flex;
@@ -246,21 +243,44 @@ header a[aria-current='page'] {
 .article-note a {
   margin-left: 0.85rem;
 }
+.article-terms {
+  margin-top: 2rem;
+}
+.article-terms a {
+  margin-left: 0;
+}
 .article-body {
   margin-top: 2.5rem;
 }
 @media (min-width: 72rem) {
-  .article-body:has(.toc) {
-    display: grid;
-    grid-template-columns: minmax(0, 44rem) 15rem;
-    justify-content: space-between;
+  .article-page:has(.toc) {
+    max-width: 62rem;
   }
-  .article-body .toc {
+  .article-page .article:has(.toc) {
+    display: grid;
+    grid-template-columns: minmax(0, 44rem) 14rem;
+    column-gap: 4rem;
+  }
+  .article-page .article:has(.toc) > * {
+    grid-column: 1;
+    min-width: 0;
+  }
+  /* The contents stay beside the whole article, down to its sources. */
+  .article-page .article:has(.toc) > .article-body {
+    display: contents;
+  }
+  .article-page .article-body:has(.toc) > .prose {
+    grid-column: 1;
+    margin-top: 2.5rem;
+  }
+  .article-page .toc {
     position: sticky;
     top: 6rem;
-    order: 2;
+    grid-column: 2;
+    grid-row: 1 / span 12;
     align-self: start;
     max-height: calc(100vh - 8rem);
+    margin-bottom: 0;
     overflow: auto;
   }
 }
@@ -292,9 +312,6 @@ header a[aria-current='page'] {
 .article-section > h2 {
   font-size: 1.25rem;
   font-weight: 600;
-}
-.article-section:has(.news-list) {
-  max-width: none;
 }
 .article-sources {
   margin-top: 0.75rem;
@@ -375,6 +392,22 @@ header a[aria-current='page'] {
   padding-left: 1.1rem;
   border-left: 3px solid var(--border);
   color: var(--muted-foreground);
+}
+.prose details {
+  padding-block: 0.85rem;
+  border-block: 1px solid var(--border);
+}
+/* Several in a row read as one list. */
+.prose details + details {
+  margin-top: 0;
+  border-top: 0;
+}
+.prose summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.prose details > * + * {
+  margin-top: 1rem;
 }
 .prose hr {
   border-color: var(--border);

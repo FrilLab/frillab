@@ -275,5 +275,8 @@ test('the clock of the browser that wrote an article does not matter', async () 
   const doc = await h.write({ createdAt: '2020-01-01T00:00:00Z', updatedAt: '2020-01-01T00:00:00Z' });
   assert.equal(doc.article.createdAt, new Date(h.clock.now).toISOString());
   await h.approve(doc);
+  h.clock.now += 3600_000;
+  const now = new Date(h.clock.now).toISOString();
   assert.equal((await h.publish([doc.article.id])).status, 200);
+  assert.deepEqual([(await get(h, doc.article.id)).article.publishedAt, (await h.read('/news/' + doc.article.slug)).text.includes(`published_time" content="${now}"`)], [now, true], 'the moment of publishing');
 });

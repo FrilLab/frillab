@@ -29,6 +29,10 @@ const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const mediaIdPattern =
   /^[0-9a-f]{32}\.(?:webp|avif|jpg|png|gif|svg|vtt|srt|pdf|mp4|webm|mp3)$/;
 
+/** What readers may do with the text: anything, anything with credit, or nothing without asking. */
+export const licenses = ['CC0-1.0', 'CC-BY-4.0', 'all-rights-reserved'] as const;
+export type License = (typeof licenses)[number];
+
 const slug = z.string().max(96).regex(slugPattern);
 const mediaId = z.string().regex(mediaIdPattern);
 const text = (max: number) => z.string().trim().min(1).max(max);
@@ -102,6 +106,10 @@ export const articleSchema = z.strictObject({
     .boolean()
     .optional()
     .describe('Whether readers see the note about AI assistance. Without it, origin.aiAssisted decides; without both, the note is shown.'),
+  license: z
+    .enum(licenses)
+    .optional()
+    .describe('Terms for the text of the article. Chosen by a person; without it, readers see no terms.'),
 });
 
 /** Work in progress may miss text that publishing requires. */
@@ -121,6 +129,8 @@ export const draftSchema = articleSchema.extend({
 export type Article = z.infer<typeof articleSchema>;
 /** Shown unless a person or the origin says that no AI was involved. */
 export const showsAiNotice = ({ aiNotice, origin }: Pick<Article, 'aiNotice' | 'origin'>) => aiNotice ?? origin?.aiAssisted ?? true;
+/** Suggested for new articles: free of rights, or with credit when a person wrote it without AI. */
+export const defaultLicense = (article: Pick<Article, 'aiNotice' | 'origin'>): License => (showsAiNotice(article) ? 'CC0-1.0' : 'CC-BY-4.0');
 export type ArticleInput = z.input<typeof articleSchema>;
 
 export const MAX_BODY_CHARS = 200_000;

@@ -4,7 +4,7 @@ import { ArticleView } from '../../src/news/article';
 import { newsCopy, newsHome } from '../../src/news/copy';
 import { newArticle, newTranslation, slugify } from '../../news/draft';
 import { renderMarkdown, youtubeId } from '../../news/markdown';
-import { type Article, categories, newsLocales, type NewsLocale, showsAiNotice, topics } from '../../news/schema';
+import { type Article, categories, defaultLicense, type License, licenses, newsLocales, type NewsLocale, showsAiNotice, topics } from '../../news/schema';
 import { api, exportFile, type Library, mediaFile, type MediaRecord, RequestError, type Stored } from './api';
 import { explain, statusNames } from './copy';
 import { FileDrop, isMarkdown } from './file-drop';
@@ -55,7 +55,16 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
   const { article, body } = draft;
   useTitle(article.title || t.untitled);
   const [view, setView] = useState<View>(() => (localStorage.getItem(viewKey) === 'source' ? 'source' : 'form'));
+  /**
+   * Whether the licence is still the suggestion for an article begun here. Once someone chose,
+   * wrote or brought in the terms, only they may change: free terms cannot be taken back.
+   */
+  const [suggesting, setSuggesting] = useState(!loaded && initial.article.translationKey === initial.article.id);
   const source = useSource(draft, doc.fixedId, edit);
+  const writeSource = (text: string) => {
+    setSuggesting(false);
+    return source.write(text);
+  };
   /** Text that is not a document yet. Nothing may be saved or published as if it were. */
   const broken = view === 'source' && source.issues.length > 0;
   /** Counts pasted documents: fields that keep their own text start again. */
@@ -166,7 +175,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
       const lead = block && start > 0 && !text.slice(0, start).endsWith('\n\n') ? (text[start - 1] === '\n' ? '\n' : '\n\n') : '';
       const picked = text.slice(start, end);
       const next = text.slice(0, start) + lead + before + picked + after + text.slice(end);
-      if (view === 'source') source.write(next);
+      if (view === 'source') writeSource(next);
       else edit(null, next);
       const caret = start + lead.length + before.length;
       requestAnimationFrame(() => {
@@ -203,7 +212,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
     if (document) {
       event.preventDefault();
       // With a mistake in it, the text is shown where it can be corrected.
-      if (!source.write(document)) setView('source');
+      if (!writeSource(document)) setView('source');
       setPasted(pasted + 1);
       return;
     }
@@ -259,7 +268,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
       {doc.backup && (
         <Notice>
           <span>{t.recovered}</span>
-          <Button size="sm" variant="outline" onClick={doc.recover}>{t.restore}</Button>
+          <Button size="sm" variant="outline" onClick={() => { setSuggesting(false); doc.recover(); }}>{t.restore}</Button>
           <Button size="sm" variant="ghost" onClick={doc.discardBackup}>{t.discard}</Button>
         </Notice>
       )}
@@ -301,7 +310,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
       {panel === 'history' && stored && (
         <HistoryPanel
           stored={stored} onClose={() => setPanel(null)}
-          onRestore={(revision) => void act((s) => api.restore(s.article.id, s.etag, revision).then((next) => { doc.accept(next, true); setPanel(null); }))}
+          onRestore={(revision) => void act((s) => api.restore(s.article.id, s.etag, revision).then((next) => { doc.accept(next, true); setSuggesting(false); setPanel(null); }))}
         />
       )}
       {(panel === 'library' || panel === 'cover') && library && (
@@ -336,7 +345,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
             }}
           />
           <textarea className="summary-input" rows={2} aria-label={t.description} placeholder={t.description} value={article.description} maxLength={320} onChange={(e) => edit({ description: e.target.value })} />
-          <Details key={pasted} article={article} stored={stored} edit={edit} onCoverFile={(f) => uploads.add(f, 'cover')} onCoverLibrary={() => open('cover')} onError={doc.setError} />
+          <Details key={pasted} article={article} stored={stored} edit={edit} suggesting={suggesting} onLicense={() => setSuggesting(false)} onCoverFile={(f) => uploads.add(f, 'cover')} onCoverLibrary={() => open('cover')} onError={doc.setError} />
             </>
           )}
           <div className="format" role="toolbar" aria-label={t.body}>
@@ -345,6 +354,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
             <IconButton name="link" label={t.link + ' (⌘K)'} onClick={() => insert('[', '](https://)')} />
             <IconButton name="list" label={t.list} onClick={() => insert('- ', '', true)} />
             <IconButton name="quote" label={t.quote} onClick={() => insert('> ', '', true)} />
+            <IconButton name="fold" label={t.fold} onClick={() => insert(':::details ', `\n${t.foldText}\n:::\n`, true)} />
             <IconButton name="code" label={t.code} onClick={() => insert('```\n', '\n```\n', true)} />
             <Button variant="ghost" size="icon" asChild>
               <label title={t.image}>
@@ -367,7 +377,7 @@ function Editor({ initial, loaded }: { initial: Draft; loaded: Stored | null }) 
             ref={area} className="body-input" spellCheck={view === 'form'}
             aria-label={view === 'form' ? t.body : t.sourceView} placeholder={view === 'form' ? t.body : undefined}
             value={view === 'form' ? body : source.text}
-            onChange={(e) => (view === 'form' ? edit(null, e.target.value) : source.write(e.target.value))} onPaste={onPaste}
+            onChange={(e) => (view === 'form' ? edit(null, e.target.value) : writeSource(e.target.value))} onPaste={onPaste}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               if (!e.dataTransfer.files.length) return;
@@ -407,10 +417,12 @@ function Preview({ article, body, highlight }: { article: Article; body: string;
   );
 }
 
-function Details({ article, stored, edit, onCoverFile, onCoverLibrary, onError }: {
+function Details({ article, stored, edit, suggesting, onLicense, onCoverFile, onCoverLibrary, onError }: {
   article: Article;
   stored: Stored | null;
   edit: (change: Partial<Article>) => void;
+  suggesting: boolean;
+  onLicense: () => void;
   onCoverFile: (files: Iterable<File>) => void;
   onCoverLibrary: () => void;
   onError: (error: RequestError) => void;
@@ -520,12 +532,21 @@ function Details({ article, stored, edit, onCoverFile, onCoverLibrary, onError }
 
       <div className="field">
         <span>{t.aiNotice}</span>
-        <label className="check"><input type="checkbox" checked={showsAiNotice(article)} onChange={(e) => edit({ aiNotice: e.target.checked })} /> {newsCopy[article.locale].aiAssisted}</label>
+        <label className="check"><input type="checkbox" checked={showsAiNotice(article)} onChange={(e) => {
+          const aiNotice = e.target.checked;
+          edit({ aiNotice, ...(suggesting ? { license: defaultLicense({ ...article, aiNotice }) } : {}) });
+        }} /> {newsCopy[article.locale].aiAssisted}</label>
       </div>
 
-      {origin && (
+      <Field label={t.license}>
+        <select value={article.license ?? ''} onChange={(e) => { onLicense(); edit({ license: (e.target.value || undefined) as License | undefined }); }}>
+          <option value="">{t.noLicense}</option>
+          {licenses.map((l) => <option key={l} value={l}>{newsCopy[locale].licenses[l].name}</option>)}
+        </select>
+      </Field>
+      {origin?.license !== undefined && (
         <Field label={`${t.license} (${origin.tool})`}>
-          <input value={origin.license ?? ''} maxLength={200} onChange={(e) => edit({ origin: { ...origin, license: e.target.value || undefined } })} />
+          <input value={origin.license} maxLength={200} onChange={(e) => edit({ origin: { ...origin, license: e.target.value || undefined } })} />
         </Field>
       )}
       {stored && (siblings.length > 0 || missing.length > 0) && (

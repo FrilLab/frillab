@@ -63,6 +63,16 @@ sources:
     publisher: Node.js
     accessedAt: "2026-12-28"
     supports: 작성 시점의 최신 26.x 버전
+  - title: Node.js 소개
+    url: https://nodejs.org/en/about
+    publisher: Node.js
+    accessedAt: "2026-12-28"
+    supports: Node.js의 정의
+  - title: Brotli 압축
+    url: https://developer.mozilla.org/en-US/docs/Glossary/Brotli_compression
+    publisher: MDN
+    accessedAt: "2026-12-28"
+    supports: Brotli의 정의와 gzip과의 차이
 aliases: []
 origin:
   tool: claude-code
@@ -76,6 +86,16 @@ origin:
 - Node.js 26에서는 **26.0.0부터 26.12.0까지** 영향을 받고, 26.12.1에서 수정됐습니다. 22.x와 24.x도 영향을 받습니다.
 - CISA는 2026년 10월 27일 이 취약점을 실제 악용이 확인된 취약점 목록(KEV)에 올렸습니다.
 - 그 뒤로도 보안 릴리스가 두 번 더 나왔습니다. 지금 올린다면 26.12.1이 아니라 **26.15.0 이상**이 기준입니다.
+
+:::details Node.js가 무엇인가요?
+JavaScript를 브라우저 밖에서 실행하는 프로그램입니다. 주로 웹 서버와 개발 도구를 돌리는 데 씁니다. 이 글은 Node.js로 서버나 앱을 운영하는 사람에게 해당합니다.
+:::
+
+:::details Brotli가 무엇인가요?
+데이터를 손실 없이 줄이는 압축 방식입니다. 널리 쓰이는 gzip보다 더 작게 줄이는 대신 압축은 더 느립니다. 웹에서는 `br`이라는 이름으로 표시되며, 서버가 응답을 줄여 보낼 때 씁니다.
+
+Node.js에 기본으로 들어 있어, 따로 설치하지 않았어도 쓰고 있을 수 있습니다.
+:::
 
 ## 무엇이 문제인가
 

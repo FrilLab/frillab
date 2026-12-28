@@ -1,5 +1,6 @@
 import { type Article, type MediaManifest, type NewsLocale, showsAiNotice } from '../../news/schema';
 import { youtubeFacade, type Heading } from '../../news/markdown';
+import { licenseUrl } from './license';
 import { formatDate, newsCopy, newsHome } from './copy';
 
 export type Media = {
@@ -52,7 +53,7 @@ export function ArticleView({
                 ? `${media.url(coverInfo.thumb)} ${media.info(coverInfo.thumb)?.width ?? 640}w, ${media.url(cover.media)} ${coverInfo.width}w`
                 : undefined
             }
-            sizes="(min-width: 75rem) 72rem, calc(100vw - 2.5rem)"
+            sizes="(min-width: 47rem) 44rem, calc(100vw - 2.5rem)"
             width={coverInfo?.width}
             height={coverInfo?.height}
             alt={cover.alt}
@@ -118,12 +119,18 @@ export function ArticleView({
           </ol>
         </section>
       )}
-      {(aiNotice || origin?.license || origin?.rights) && (
-        <p className="article-note">
-          {aiNotice && <span>{t.aiAssisted}</span>}
-          {origin?.license && <span>{t.license}: {origin.license}</span>}
-          {origin?.rights && <span>{origin.rights}</span>}
-        </p>
+      {(aiNotice || article.license || origin?.license || origin?.rights) && (
+        <div className="article-note article-terms">
+          {aiNotice && <p>{t.aiAssisted}</p>}
+          {article.license && (
+            <p>
+              {t.licenses[article.license].text}
+              {licenseUrl[article.license] && <> <a rel="license noopener noreferrer" href={licenseUrl[article.license]}>{article.license.replace(/^CC-BY-/, 'CC BY ').replace(/^CC0-/, 'CC0 ')}</a></>}
+            </p>
+          )}
+          {origin?.license && <p>{t.license} ({origin.tool}): {origin.license}</p>}
+          {origin?.rights && <p>{origin.rights}</p>}
+        </div>
       )}
       {article.tags.length > 0 && (
         <p className="article-tags">

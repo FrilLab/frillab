@@ -68,7 +68,7 @@ export function validateDocument(doc: Document, context: ValidationContext): Iss
     add('error', 'sources.missing', 'sources');
   const urls = article.sources.map((s) => s.url);
   if (new Set(urls).size !== urls.length) add('warning', 'sources.duplicate', 'sources');
-  if (article.origin && !article.origin.license) add('warning', 'origin.license_missing', 'origin');
+  if (!article.license) add('warning', 'license.missing', 'license');
 
   if (article.origin?.aiAssisted && article.aiNotice === false) add('warning', 'ai.notice_hidden', 'aiNotice');
 

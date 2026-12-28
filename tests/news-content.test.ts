@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { contentHash, DocumentError, parseDocument, serializeDocument } from '../news/document';
-import { newTranslation, slugify } from '../news/draft';
+import { newArticle, newTranslation, slugify } from '../news/draft';
 import { highlight } from '../news/highlight';
 import { next } from '../news/lifecycle';
 import { inspectMarkdown, renderMarkdown, youtubeId } from '../news/markdown';
-import { statuses, showsAiNotice } from '../news/schema';
+import { defaultLicense, statuses, showsAiNotice } from '../news/schema';
 import { validateDocument } from '../news/validate';
 import { renderSchemas } from '../scripts/write-schema';
 import { article, markdown } from './helpers';
@@ -140,7 +140,6 @@ test('validation reports each publishing rule', () => {
   assert.ok(codes({ locale: 'ko' }).includes('locale.mismatch'));
   assert.ok(!codes({ locale: 'ja', title: 'お知らせ' }).includes('locale.mismatch'));
   assert.ok(codes({ title: '' }).some((c) => c.startsWith('schema.')));
-  assert.ok(codes({ origin: { tool: 'frilremotion', artifactId: 'x', aiAssisted: true } }).includes('origin.license_missing'));
 });
 
 test('validation compares an article with its neighbours', () => {
@@ -155,6 +154,30 @@ test('validation compares an article with its neighbours', () => {
   const translated = codes({ slug: 'taken', translationKey: 'key', locale: 'ko', title: '제목', category: 'release' }, 'x', { others });
   assert.ok(translated.includes('translation.category'));
   assert.ok(!translated.includes('slug.conflict'));
+});
+
+test('folded parts hold ordinary Markdown, and a mistake stays visible', () => {
+  const html = render(`Before\n:::details What is <b>Vite</b>?\nA **tool** with [a link](https://example.com).\n\n![Alt](media:${id})\n\n- one\n- two\n:::\nAfter`);
+  assert.match(html, /<p>Before<\/p>\n<details><summary>What is &lt;b&gt;Vite&lt;\/b&gt;\?<\/summary>\n<p>A <strong>tool<\/strong>[\s\S]*<figure>[\s\S]*<li>two<\/li>\n<\/ul>\n<\/details>\s*<p>After<\/p>/);
+  assert.equal((render(':::details A\n:::details B\nx\n:::\ny\n:::').match(/<\/details>/g) ?? []).length, 2);
+  assert.match(render(':::details A\n```md\n:::\n```\nend\n:::'), /<code>:::\n<\/code><\/pre><\/div>\n<p>end<\/p>\n<\/details>/);
+  assert.match(render(':::details A\n\n    :::\n    echo\n\nend\n:::\nAfter'), /:::\necho\n[\s\S]*<p>end<\/p>\n<\/details>\s*<p>After<\/p>/);
+  assert.equal((render(':::details A\n1. one\n\n    :::details B\n    x\n    :::\n:::').match(/<\/details>/g) ?? []).length, 2);
+  assert.match(render('- item\n\n  :::details A\n  x\n  :::\n- next'), /<li>[\s\S]*<details>[\s\S]*<\/details>[\s\S]*<li>/);
+  for (const broken of [':::details A\nnever closed', ':::details\nno title\n:::', '`:::details A`']) assert.doesNotMatch(render(broken), /<details/, broken);
+  assert.match(render(':::details A\nnever closed'), /:::details A/);
+  assert.deepEqual(inspectMarkdown(`:::details Title\n![x](media:${id})\n:::`).media, [id]);
+  assert.match(inspectMarkdown(':::details Title\nText\n:::').text, /Title Text/);
+});
+
+test('a licence is suggested for new articles, copied to translations, and never invented', () => {
+  assert.equal(newArticle('en').license, 'CC0-1.0');
+  assert.deepEqual([{}, { aiNotice: false }].map((change) => defaultLicense({ ...article(), ...change })), ['CC0-1.0', 'CC-BY-4.0']);
+  assert.equal(newTranslation(article({ license: 'all-rights-reserved' }), 'ko').license, 'all-rights-reserved');
+  const text = markdown().replace(/^license: .*\n/m, '');
+  assert.ok(!('license' in parseDocument(text).article));
+  assert.ok(codes({ license: undefined }).includes('license.missing'));
+  assert.throws(() => parseDocument(text.replace('locale: en', 'locale: en\nlicense: MIT')));
 });
 
 test('checking a text before rendering it changes nothing in the result', () => {
@@ -200,11 +223,14 @@ test('the JSON Schema files match the code', () => {
   for (const [path, text] of Object.entries(renderSchemas())) assert.equal(readFileSync(path, 'utf8'), text, path + ' is stale. Run npm run schema.');
 });
 
-test('the documented example is a valid import', () => {
-  const example = /```markdown\n([\s\S]*?)\n```\n<!-- end example -->/.exec(readFileSync('docs/NEWS_CONTENT.md', 'utf8'))?.[1];
-  assert.ok(example);
-  const doc = parseDocument(example.replaceAll('~~~', '```'));
-  assert.equal(doc.article.status, 'draft');
-  const refs = inspectMarkdown(doc.body);
-  assert.equal(refs.invalidMedia.length + refs.externalImages.length, 0);
+test('the documented examples are valid imports', () => {
+  for (const file of ['docs/NEWS_CONTENT.md', 'docs/CONTENT.md']) {
+    const example = /(`{3,})markdown\n(---\n[\s\S]*?)\n\1\n<!-- end example -->/.exec(readFileSync(file, 'utf8'))?.[2];
+    assert.ok(example, file);
+    const doc = parseDocument(example.replaceAll('~~~', '```'));
+    assert.equal(doc.article.status, 'draft');
+    // Only the choice of a licence is left to a person.
+    assert.deepEqual(validateDocument(doc, { ...context, now: new Date('2026-12-29T00:00:00Z') }).map((i) => i.code), ['license.missing'], file);
+    assert.match(renderMarkdown(doc.body, { mediaUrl: String }).html, file.endsWith('/CONTENT.md') ? /<details><summary>/ : /<h2/);
+  }
 });

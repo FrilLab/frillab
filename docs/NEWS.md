@@ -1,6 +1,6 @@
 # News operations
 
-Write, review and publish in the admin; readers get the pages at `/news`, `/ko/news` and `/ja/news` a moment later. No pull request, build or deployment is involved. The format is described in [News content format](NEWS_CONTENT.md), the production setup in [News on Cloudflare](NEWS_CLOUDFLARE.md).
+Write, review and publish in the admin; readers get the pages at `/news`, `/ko/news` and `/ja/news` a moment later. No pull request, build or deployment is involved. How to write is described in the [writing guide](CONTENT.md), the format in [News content format](NEWS_CONTENT.md), the production setup in [News on Cloudflare](NEWS_CLOUDFLARE.md).
 
 ## How it fits together
 
@@ -66,7 +66,9 @@ An administrator adds people by email under *People*. The first sign-in ties the
 - If someone saved the same article elsewhere, choose one version. The other stays in the history.
 - Every manual save is a revision; autosave adds one at most every ten minutes. Restoring adds a new revision and removes nothing.
 - The note about AI assistance below an article is on by default. Untick it under Details for text written without AI. For an article from an AI tool, review then shows a warning. Published pages change with the next publish of that article.
+- *License* under Details tells readers how they may use the text. New articles start with CC0 (free, no credit); without the AI note, with CC BY 4.0 (free with credit). A choice of your own stays. Older articles show no terms until you choose some and publish again. **CC0 and CC BY cannot be taken back for text already published.** They cover the text, not images or quotations of others.
 - “+ 한국어” under Details starts a linked translation with empty text.
+- The fold button above the text inserts a part that readers open themselves, for background such as “What is anacron?”. When to use one is in the [writing guide](CONTENT.md).
 - *Import Markdown* in the list reads files with frontmatter as drafts, and so does dropping them on the list or on an untouched new article. *Export Markdown* writes one.
 
 ## Publishing

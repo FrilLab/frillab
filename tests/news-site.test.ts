@@ -60,6 +60,20 @@ describe('the public site', () => {
     assert.ok((await page('/ko/news/hello')).includes('<a href="/ko/news/topic/open-source">오픈소스</a>'));
   });
 
+  test('terms of use are shown as chosen, and not at all when nobody chose', async () => {
+    const ids = [
+      await h.release({ slug: 'no-terms', license: undefined }),
+      await h.release({ slug: 'reserved', license: 'all-rights-reserved' }),
+      await h.release({ slug: 'credit', license: 'CC-BY-4.0', aiNotice: false }),
+    ];
+    const [free, none, reserved, credit] = await Promise.all(['clip', 'no-terms', 'reserved', 'credit'].map((slug) => page('/news/' + slug)));
+    assert.ok(free.includes('without credit') && free.includes('"license":"https://creativecommons.org/publicdomain/zero/1.0/"'));
+    assert.doesNotMatch(none, /creativecommons|without permission/);
+    assert.ok(reserved.includes('without permission') && !reserved.includes('creativecommons'));
+    assert.ok(credit.includes('if you name the source') && credit.includes('rel="license noopener noreferrer" href="https://creativecommons.org/licenses/by/4.0/"'));
+    await h.publish(ids, 'delete');
+  });
+
   test('video pages load nothing from YouTube until played', async () => {
     const html = await page('/news/clip');
     for (const part of ['data-youtube="abcdefghijk"', 'Spoken words', 'download="clip.vtt"', 'Drafted with AI assistance', 'CC0-1.0', '"VideoObject"']) assert.ok(html.includes(part), part);

@@ -412,12 +412,8 @@ fieldset:disabled label:has(input[type='file']) {
   margin-top: 0.5rem;
   font-size: clamp(1.5rem, 3vw, 2.125rem);
 }
-.preview .article-body {
-  display: block;
-}
-.preview .toc {
-  position: static;
-  max-height: none;
+.preview .article {
+  max-width: 44rem;
 }
 @media (min-width: 64rem) {
   .panes {
