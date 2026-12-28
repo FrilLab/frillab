@@ -170,7 +170,7 @@ label:has(input[type='file']:focus-visible) {
 .article-list li {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 2.5rem minmax(0, 10rem) 11rem minmax(0, 12rem) 8.5rem;
+  grid-template-columns: minmax(0, 1fr) 2.5rem minmax(0, 10rem) 11rem minmax(0, 12rem) 8.5rem 2.75rem;
   align-items: center;
   gap: 0 1rem;
   min-height: 3.25rem;
@@ -186,7 +186,7 @@ label:has(input[type='file']:focus-visible) {
 }
 /* Authors see only their own articles, so the column is left out for them. */
 .article-list li:not(:has(.article-author)) {
-  grid-template-columns: minmax(0, 1fr) 2.5rem minmax(0, 10rem) 11rem 8.5rem;
+  grid-template-columns: minmax(0, 1fr) 2.5rem minmax(0, 10rem) 11rem 8.5rem 2.75rem;
 }
 .article-author {
   overflow: hidden;
@@ -205,6 +205,11 @@ label:has(input[type='file']:focus-visible) {
   position: absolute;
   inset: 0;
   content: '';
+}
+/* Above the link, which covers the whole row. */
+.article-list button {
+  position: relative;
+  z-index: 1;
 }
 .article-list a:focus-visible {
   outline: none;
@@ -241,7 +246,7 @@ label:has(input[type='file']:focus-visible) {
 @media (max-width: 64rem) {
   .article-list li,
   .article-list li:not(:has(.article-author)) {
-    grid-template-columns: auto auto 1fr;
+    grid-template-columns: auto auto 1fr auto;
     padding-block: 0.75rem;
   }
   .article-list a {
@@ -402,6 +407,9 @@ fieldset:disabled label:has(input[type='file']) {
   line-height: 1.75;
   resize: none;
 }
+.divider {
+  display: none;
+}
 .preview {
   min-width: 0;
 }
@@ -418,11 +426,33 @@ fieldset:disabled label:has(input[type='file']) {
 }
 @media (min-width: 64rem) {
   .panes {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, var(--left)) 3.5rem minmax(0, var(--right));
+    gap: 0;
   }
-  .preview {
-    padding-left: 2.5rem;
-    border-left: 1px solid var(--border);
+  .divider {
+    display: block;
+    background: linear-gradient(var(--border), var(--border)) center / 1px 100% no-repeat;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+  }
+  /* The grip follows the window, because articles are long. */
+  .divider::before {
+    position: sticky;
+    top: 50vh;
+    display: block;
+    width: 0.375rem;
+    height: 3rem;
+    margin-inline: auto;
+    border-radius: 1rem;
+    background: var(--muted-foreground);
+    content: '';
+  }
+  .divider:is(:hover, :active, :focus-visible) {
+    background-image: linear-gradient(var(--foreground), var(--foreground));
+  }
+  .divider:is(:hover, :active, :focus-visible)::before {
+    background: var(--foreground);
   }
   .editor-bar .pane-toggle {
     display: none;
@@ -657,4 +687,16 @@ fieldset:disabled label:has(input[type='file']) {
   padding: 0.75rem;
   background: var(--muted);
   white-space: pre-wrap;
+}
+.drop-hint {
+  position: fixed;
+  inset: 0.75rem;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--foreground);
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--background) 88%, transparent);
+  font-weight: 600;
+  pointer-events: none;
 }

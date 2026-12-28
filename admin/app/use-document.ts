@@ -16,6 +16,8 @@ const readBackup = (key: string): Backup | null => {
     return null;
   }
 };
+/** For an article that is gone, so its text is not kept in the browser either. */
+export const forgetBackup = (id: string) => localStorage.removeItem(backupKey(id));
 /** ID of a new article whose text never reached the server, so its page can offer it again. */
 export function unsentDraft(): string | null {
   return Object.keys(localStorage)
@@ -39,15 +41,16 @@ export function useDocument(initial: Draft, loaded: Stored | null, onCreated: (i
   const [stored, setStored] = useState<Stored | null>(loaded);
   const [state, setState] = useState<SaveState>('saved');
   const [error, setError] = useState<RequestError | null>(null);
-  const id = initial.article.id;
   const [backup, setBackup] = useState<Backup | null>(() => {
-    const value = readBackup(backupKey(id));
+    const value = readBackup(backupKey(initial.article.id));
     return value && content(value) !== content(initial) ? value : null;
   });
 
   const current = useRef(draft);
   const server = useRef(loaded);
   const running = useRef<Promise<unknown> | null>(null);
+  /** ID of a new article on its way to the server, which may already have stored it. */
+  const creating = useRef<string | null>(null);
   const baseline = useRef(content(initial));
 
   const accept = useCallback((next: Stored, replace = false) => {
@@ -70,8 +73,15 @@ export function useDocument(initial: Draft, loaded: Stored | null, onCreated: (i
     async (autosave = false): Promise<Stored | null> => {
       while (running.current) await running.current.catch(() => null);
       const sent = current.current;
-      if (server.current && content(sent) === baseline.current && autosave) return server.current;
+      const { id } = sent.article;
+      if (server.current && content(sent) === baseline.current && autosave) {
+        // Changed and changed back: there is nothing to send, and nothing unsaved either.
+        localStorage.removeItem(backupKey(id));
+        setState('saved');
+        return server.current;
+      }
       setState('saving');
+      if (!server.current) creating.current = id;
       const task = server.current
         ? api.save(id, server.current.etag, sent.article, sent.body, autosave)
         : api.create(sent.article, sent.body);
@@ -95,10 +105,11 @@ export function useDocument(initial: Draft, loaded: Stored | null, onCreated: (i
         setState(['article.conflict', 'article.exists'].includes(failure.code) ? 'conflict' : 'failed');
         return null;
       } finally {
+        creating.current = null;
         running.current = null;
       }
     },
-    [id, onCreated],
+    [onCreated],
   );
 
   /** Runs a workflow step in the same queue as saving, so neither sees a stale version. */
@@ -116,22 +127,28 @@ export function useDocument(initial: Draft, loaded: Stored | null, onCreated: (i
     [accept],
   );
 
+  /** The ID this article has to keep, or null while it can still take another one. */
+  const fixedId = useCallback(() => server.current?.article.id ?? creating.current, []);
+
   const edit = useCallback((change: Partial<Article> | null, body?: string) => {
     const previous = current.current;
     const next = { article: { ...previous.article, ...change }, body: body ?? previous.body };
+    // A pasted document brings its own ID, which is possible until the article is first saved.
+    if (next.article.id !== previous.article.id) localStorage.removeItem(backupKey(previous.article.id));
     current.current = next;
     setDraft(next);
     setState((old) => (old === 'conflict' ? old : 'unsaved'));
+    return next;
   }, []);
 
   useEffect(() => {
     if (state === 'saved' || content(draft) === baseline.current) return;
     try {
-      localStorage.setItem(backupKey(id), JSON.stringify({ ...draft, etag: server.current?.etag ?? null, at: new Date().toISOString() } satisfies Backup));
+      localStorage.setItem(backupKey(draft.article.id), JSON.stringify({ ...draft, etag: server.current?.etag ?? null, at: new Date().toISOString() } satisfies Backup));
     } catch {
       // Storage may be full or disabled. Server autosave still runs.
     }
-  }, [draft, id, state]);
+  }, [draft, state]);
   useEffect(() => {
     if (state !== 'unsaved') return;
     const timer = setTimeout(() => void save(true), AUTOSAVE_MS);
@@ -146,19 +163,20 @@ export function useDocument(initial: Draft, loaded: Stored | null, onCreated: (i
   }, [state]);
 
   return {
-    draft, stored, state, error, setError, edit, save, step, accept,
+    draft, stored, state, error, setError, fixedId, edit, save, step, accept,
     backup,
     recover: () => {
       if (backup) edit(backup.article, backup.body);
       setBackup(null);
     },
     discardBackup: () => {
-      localStorage.removeItem(backupKey(id));
+      if (backup) localStorage.removeItem(backupKey(backup.article.id));
       setBackup(null);
     },
     /** Conflict: take the server's version, or put this one on top of it. Both stay in history. */
     resolve: async (keep: 'theirs' | 'mine') => {
-      const latest = await api.article(id);
+      const latest = await api.article(current.current.article.id);
+      onCreated(latest.article.id);
       if (keep === 'theirs') return accept(latest, true);
       server.current = latest;
       setStored(latest);

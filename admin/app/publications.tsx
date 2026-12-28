@@ -27,7 +27,7 @@ export function PublicationsPage() {
             <li key={job.id}>
               <div>
                 {job.items.map((item) => (
-                  <p key={item.id}><Link href={'/admin/news/' + item.id}>{item.title || t.untitled}</Link>{item.action === 'archive' && <span className="quiet"> · {t.archive}</span>}</p>
+                  <p key={item.id}>{item.remove && job.state === 'done' ? <strong>{item.title || t.untitled}</strong> : <Link href={'/admin/news/' + item.id}>{item.title || t.untitled}</Link>}{item.action === 'archive' && <span className="quiet"> · {item.remove ? t.deleteLive : t.archive}</span>}</p>
                 ))}
                 {job.error && <p className="record-error">{explain(locale, job.error)}</p>}
               </div>

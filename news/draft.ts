@@ -35,5 +35,6 @@ export function newTranslation(source: Article, locale: NewsLocale, now = new Da
     video: source.video && { ...source.video, title: '', transcript: undefined },
     sources: source.sources.map(({ supports: _supports, ...rest }) => rest),
     origin: source.origin,
+    ...(source.aiNotice === undefined ? {} : { aiNotice: source.aiNotice }),
   };
 }

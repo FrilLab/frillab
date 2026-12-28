@@ -26,6 +26,10 @@ describe('publishing in a browser', () => {
     assert.equal(await t.page.getByLabel('URL', { exact: true }).inputValue(), 'browser-flow-works');
     await t.page.getByLabel('Category').selectOption('engineering');
     await t.page.getByLabel('Topic').selectOption('devtools');
+    const note = t.page.locator('.preview').getByText('Drafted with AI assistance');
+    await note.waitFor();
+    await t.page.getByLabel('Drafted with AI assistance').uncheck();
+    await note.waitFor({ state: 'hidden' });
     await t.page.getByTestId('cover-file').setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from(png(2400, 1350, { seed: 90 })) });
     await t.page.getByLabel('Alternative text').fill('Grey cover');
     await t.page.getByTestId('upload-size').filter({ hasText: '1920×1080' }).waitFor();
@@ -63,6 +67,7 @@ describe('publishing in a browser', () => {
     await t.shot('list', reader);
     await reader.getByRole('link', { name: 'Browser flow works' }).click();
     await reader.getByRole('heading', { level: 1, name: 'Browser flow works' }).waitFor();
+    assert.equal(await reader.getByText('Drafted with AI assistance').count(), 0, 'the note was turned off');
     const images = reader.locator('article img');
     assert.equal(await images.count(), 2);
     for (const image of await images.all()) {
@@ -132,6 +137,26 @@ describe('publishing in a browser', () => {
     await t.page.getByRole('link', { name: 'Publishing' }).click();
     await t.page.locator('.record-list li').nth(1).waitFor();
     await t.shot('publications');
+  });
+
+  test('a public article is deleted from the list, and leaves the site first', async () => {
+    await t.page.getByRole('link', { name: 'Articles' }).click();
+    await t.page.getByRole('link', { name: 'Browser flow works' }).click();
+    await t.page.getByRole('button', { name: 'Back to draft' }).click();
+    await t.page.getByRole('button', { name: 'Publish', exact: true }).click();
+    await t.page.locator('[data-status="published"]').waitFor({ timeout: 60_000 });
+    assert.equal((await t.context.request.get(t.server.url + '/news/browser-flow-works')).status(), 200);
+    await t.page.getByRole('link', { name: 'Articles' }).click();
+    const row = t.page.locator('.article-list li').filter({ hasText: 'Browser flow works' });
+    let question = '';
+    t.page.once('dialog', (dialog) => {
+      question = dialog.message();
+      void dialog.accept();
+    });
+    await row.getByRole('button', { name: 'Delete article' }).click();
+    await row.waitFor({ state: 'detached', timeout: 60_000 });
+    assert.match(question, /This article is public/);
+    assert.equal((await t.context.request.get(t.server.url + '/news/browser-flow-works')).status(), 404);
   });
 
   test('nothing violated the content security policy or threw', () => assert.deepEqual(t.problems, []));

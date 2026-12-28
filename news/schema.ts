@@ -98,6 +98,11 @@ export const articleSchema = z.strictObject({
     .default([])
     .describe('Previously published slugs. The build redirects them.'),
   origin: origin.nullable().default(null),
+  // No default here: it would change the content hash of articles that are already approved.
+  aiNotice: z
+    .boolean()
+    .optional()
+    .describe('Whether readers see the note about AI assistance. Without it, origin.aiAssisted decides; without both, the note is shown.'),
 });
 
 /** Work in progress may miss text that publishing requires. */
@@ -115,6 +120,8 @@ export const draftSchema = articleSchema.extend({
 });
 
 export type Article = z.infer<typeof articleSchema>;
+/** Shown unless a person or the origin says that no AI was involved. */
+export const showsAiNotice = ({ aiNotice, origin }: Pick<Article, 'aiNotice' | 'origin'>) => aiNotice ?? origin?.aiAssisted ?? true;
 export type ArticleInput = z.input<typeof articleSchema>;
 
 export const MAX_BODY_CHARS = 200_000;

@@ -177,7 +177,7 @@ export function createApp(services: Services) {
     route('POST', '/publish', reviewers, async (c) => {
       const input = await body(c.request);
       const ids = Array.isArray(input.ids) ? input.ids.filter((v) => typeof v === 'string') : [];
-      if (input.action !== 'publish' && input.action !== 'archive') throw new ApiError(422, 'publish.action');
+      if (input.action !== 'publish' && input.action !== 'archive' && input.action !== 'delete') throw new ApiError(422, 'publish.action');
       const { action } = input;
       return once(c, JSON.stringify([action, ids]), false, async () => ({ status: 202, value: await publishing.start(c.who, ids, action) }));
     }),

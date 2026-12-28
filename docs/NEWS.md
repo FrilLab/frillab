@@ -56,10 +56,15 @@ An administrator adds people by email under *People*. The first sign-in ties the
 
 - Text saves itself 2.5 seconds after the last change, and at once with ⌘/Ctrl+S. Until the server has it, a copy stays in the browser and is offered again after a crash.
 - Drop, paste or choose images. Compare the sizes, describe the image, insert it. ⌘/Ctrl+B and ⌘/Ctrl+K format text.
+- Two views show the same article: *Form*, and *Markdown source* with the frontmatter. The browser remembers the last one. Text that is not a valid document stays on screen with the reason, and is neither applied nor saved until it is corrected.
+- Drag the divider between text and preview to resize them; double-click it to centre it. The browser remembers the width.
+- A complete document pasted into an untouched new article, in either view, fills all fields. State and times in it are ignored; its ID is used.
+- The bin next to an article, or at the top of the editor, deletes a draft with its history. For a published article, administrators get the same button: it withdraws the article, and deletes it only after the site has confirmed that.
 - If someone saved the same article elsewhere, choose one version. The other stays in the history.
 - Every manual save is a revision; autosave adds one at most every ten minutes. Restoring adds a new revision and removes nothing.
+- The note about AI assistance below an article is on by default. Untick it under Details for text written without AI. For an article from an AI tool, review then shows a warning. Published pages change with the next publish of that article.
 - “+ 한국어” under Details starts a linked translation with empty text.
-- *Import Markdown* in the list reads a file with frontmatter as a draft; *Export Markdown* writes one.
+- *Import Markdown* in the list reads files with frontmatter as drafts, and so does dropping them on the list or on an untouched new article. *Export Markdown* writes one.
 
 ## Publishing
 
@@ -70,7 +75,7 @@ An administrator adds people by email under *People*. The first sign-in ties the
 | Approved | *Publish*, or *Publish approved* in the list to release several with one build |
 | Publishing | Locked until the site reports the exact approved text |
 | Published | Editing starts a new draft; the public version stays until the next publish |
-| Withdrawn | The text is kept. *Back to draft* starts over; only now can it be deleted |
+| Withdrawn | The text is kept. *Back to draft* starts over. Deleting is possible now, or in one step from Published |
 
 Approval covers one exact revision. Any edit removes it.
 

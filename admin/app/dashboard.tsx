@@ -4,9 +4,13 @@ import { newsCopy } from '../../src/news/copy';
 import { categories, statuses, topics } from '../../news/schema';
 import { api, type ArticleSummary, type Page, type PublishJob, RequestError } from './api';
 import { explain, jobNames, statusNames } from './copy';
+import { FileDrop, isMarkdown } from './file-drop';
+import { forgetBackup } from './use-document';
 import { formatTime, IconButton, Link, navigate, Notice, Pager, useCopy, useSession, useTitle } from './ui';
 
 const POLL_MS = 5_000;
+/** What to fix comes first; codes without a list explain themselves. */
+const reason = (e: RequestError) => e.issues.map((i) => [i.path, i.detail].filter(Boolean).join(' ')).join('; ') || e.detail;
 const isRunning = (job: PublishJob) => job.state !== 'done' && job.state !== 'failed';
 
 /** Advances a running publish job while anything on screen depends on it. */
@@ -62,6 +66,7 @@ export function Dashboard() {
   const [approved, setApproved] = useState<string[]>([]);
   const [job, setJob] = useState<PublishJob | null>(null);
   const [error, setError] = useState<RequestError | null>(null);
+  const [refused, setRefused] = useState<{ name: string; error: RequestError }[]>([]);
   // Kept in the address, so going back from an article returns to the same list.
   const [filter, setFilter] = useState(() => {
     const query = new URLSearchParams(location.search);
@@ -92,14 +97,28 @@ export function Dashboard() {
   };
   useJob(job, update);
 
-  const importFile = async (file: File | undefined) => {
-    if (!file) return;
-    setError(null);
-    try {
-      navigate('/admin/news/' + (await api.import(await file.text())).id);
-    } catch (e) {
-      setError(e as RequestError);
+  /** One file opens as a draft. Of several, such as translations, the good ones are kept and the rest explained. */
+  const importFiles = async (files: File[]) => {
+    const failures: typeof refused = [];
+    let id = '';
+    for (const file of files) {
+      try {
+        if (!isMarkdown(file)) throw new RequestError(0, 'import.not_markdown');
+        id = (await api.import(await file.text())).id;
+      } catch (e) {
+        failures.push({ name: file.name, error: e as RequestError });
+      }
     }
+    if (files.length === 1 && id) return navigate('/admin/news/' + id);
+    setRefused(failures);
+    if (id) void load();
+  };
+  const remove = (article: ArticleSummary) => {
+    const live = article.removal === 'withdraw';
+    if (!confirm(`${article.title || t.untitled}\n\n${live ? t.confirmDeleteLive : t.confirmDelete}`)) return;
+    setError(null);
+    if (live) return void api.publish([article.id], 'delete', crypto.randomUUID()).then((next) => { setJob(next); void load(); }, setError);
+    api.removeLatest(article.id).then(() => { forgetBackup(article.id); void load(); }, setError);
   };
   const publish = () => {
     setError(null);
@@ -107,6 +126,7 @@ export function Dashboard() {
   };
   return (
     <>
+      <FileDrop take={(files) => { void importFiles(files); return true; }} />
       <div className="page-head">
         <h1>{t.articles}</h1>
         <div className="actions">
@@ -114,7 +134,7 @@ export function Dashboard() {
             <label title={t.import}>
               <span className="sr-only">{t.import}</span>
               <svg aria-hidden="true" viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.4"><path d="M8 10V2.5M5 5l3-3 3 3M3 13h10" /></svg>
-              <input type="file" accept=".md,text/markdown" className="sr-only" onChange={(e) => { void importFile(e.target.files?.[0]); e.target.value = ''; }} />
+              <input type="file" multiple accept=".md,.markdown,text/markdown" className="sr-only" onChange={(e) => { void importFiles([...(e.target.files ?? [])]); e.target.value = ''; }} />
             </label>
           </Button>
           {approved.length > 0 && !(job && isRunning(job)) && (
@@ -140,8 +160,14 @@ export function Dashboard() {
       </div>
       {error && (
         <Notice tone="error">
-          <span>{explain(locale, error.code, error.issues.map((i) => [i.path, i.detail].filter(Boolean).join(' ')).join('; ') || error.detail)}</span>
+          <span>{explain(locale, error.code, reason(error))}</span>
           <IconButton name="close" label={t.close} onClick={() => setError(null)} />
+        </Notice>
+      )}
+      {refused.length > 0 && (
+        <Notice tone="error">
+          <ul>{refused.map((file, i) => <li key={i}>{file.name} · {explain(locale, file.error.code, reason(file.error))}</li>)}</ul>
+          <IconButton name="close" label={t.close} onClick={() => setRefused([])} />
         </Notice>
       )}
       {job && <JobNotice job={job} onChange={update} />}
@@ -157,6 +183,7 @@ export function Dashboard() {
               </span>
               {role !== 'author' && <span className="article-author">{a.author}</span>}
               <time dateTime={a.savedAt}>{formatTime(a.savedAt, locale)}</time>
+              {a.removal && <IconButton name="trash" label={`${a.removal === 'withdraw' ? t.deleteLive : t.deleteDraft}: ${a.title || t.untitled}`} onClick={() => remove(a)} />}
             </li>
           ))}
         </ul>

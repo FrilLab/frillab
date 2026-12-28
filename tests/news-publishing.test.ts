@@ -87,7 +87,7 @@ test('a failed build keeps the live version and returns the article to approved'
   const h = await harness();
   const cover = await image(h, 3);
   const doc = await approved(h, {}, `![a](media:${cover})`);
-  assert.equal((await publish(h, [doc.article.id], 'delete')).data.error.code, 'publish.action');
+  assert.equal((await publish(h, [doc.article.id], 'nonsense')).data.error.code, 'publish.action');
   const job = (await publish(h, [doc.article.id])).data;
   h.publisher.state = { state: 'failed', reason: 'validate' };
   const failed = await refresh(h, job.id);
@@ -295,6 +295,37 @@ test('withdrawing and deleting are separate steps', async () => {
   const gone = await get(h, doc.article.id);
   assert.deepEqual([gone.article.status, gone.body], ['archived', 'Text\n'], 'the text is kept');
   assert.equal((await h.call('DELETE', '/articles/' + doc.article.id, { etag: gone.etag })).status, 200);
+});
+
+test('a public article is deleted in one step, but only once the site has let go of it', async () => {
+  const h = await harness();
+  const file = await image(h, 6);
+  const doc = await approved(h, { slug: 'short-lived' }, `![a](media:${file})`);
+  const run = async (action: string) => {
+    const job = (await publish(h, [doc.article.id], action)).data;
+    h.publisher.state = { state: 'ready' };
+    return refresh(h, job.id);
+  };
+  assert.equal((await publish(h, [doc.article.id], 'delete')).data.error.code, 'publish.not_published');
+  await run('publish');
+  assert.equal((await h.call('POST', '/publish', { as: 'editor', body: { ids: [doc.article.id], action: 'delete' } })).status, 403);
+
+  const failing = (await publish(h, [doc.article.id], 'delete')).data;
+  assert.deepEqual([failing.items[0].action, failing.items[0].remove], ['archive', true]);
+  assert.equal((await get(h, doc.article.id)).article.status, 'publishing', 'nothing is deleted yet');
+  h.publisher.state = { state: 'failed', reason: 'publish.failed' };
+  assert.equal((await refresh(h, failing.id)).state, 'failed');
+  const kept = await get(h, doc.article.id);
+  assert.deepEqual([kept.article.status, kept.published.slug, await isPublic(h, file)], ['published', 'short-lived', true], 'a failure keeps the article');
+
+  h.publisher.state = { state: 'pending' };
+  const done = await run('delete');
+  assert.deepEqual([done.state, done.items[0].remove], ['done', true]);
+  assert.equal(h.publisher.jobs.at(-1)!.changes['content/news/en/short-lived.md'], null);
+  assert.equal((await h.call('GET', '/articles/' + doc.article.id)).status, 404);
+  assert.equal(await isPublic(h, file), false, 'its media turns private');
+  assert.equal((await refresh(h, done.id)).state, 'done', 'asking again changes nothing');
+  await approved(h, { slug: 'short-lived' });
 });
 
 test('an unreachable site never confirms a withdrawal', async () => {
