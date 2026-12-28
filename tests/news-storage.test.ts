@@ -70,13 +70,10 @@ test('articles come and go in D1 and R2 together, and deleting leaves nothing be
   const path = '/articles/' + other.article.id;
   const review = (await h.call('POST', path + '/submit', { etag: other.etag, body: {} })).data;
   await h.call('POST', path + '/approve', { etag: review.etag, body: { contentHash: review.contentHash, sourcesConfirmed: true } });
-  for (const action of ['publish', 'delete']) {
-    const job = (await h.call('POST', '/publish', { body: { ids: [other.article.id], action } })).data;
-    assert.equal((await objects()).length, 2, 'nothing is lost while the site is being built');
-    h.publisher.state = { state: 'ready' };
-    assert.equal((await h.call('POST', `/publish/${job.id}/refresh`, { body: {} })).data.state, 'done');
-  }
-  assert.deepEqual(await state(), { posts: 0, revisions: 0, links: 0, approvals: 0, loose: 2 });
+  assert.equal((await h.publish([other.article.id])).status, 200);
+  assert.deepEqual([(await objects()).length, await count('published_posts')], [3, 1], 'the public HTML is one more object');
+  assert.equal((await h.publish([other.article.id], 'delete')).status, 200);
+  assert.deepEqual(await state(), { posts: 0, revisions: 0, links: 0, approvals: 0, loose: 3 });
   await later();
   assert.deepEqual([await objects(), await count('loose_objects')], [[], 0]);
 

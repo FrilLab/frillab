@@ -5,7 +5,6 @@ import { api, RequestError, type Session } from './api';
 import { type AdminLocale, adminLocales, explain, languageNames, roleNames } from './copy';
 import { Dashboard } from './dashboard';
 import { MediaPage } from './media';
-import { PublicationsPage } from './publications';
 import { IconButton, Link, LocaleContext, navigate, Notice, SessionContext, useCopy } from './ui';
 import { UsersPage } from './users';
 import './admin.css';
@@ -42,7 +41,6 @@ function App() {
   useEffect(() => {
     if (route === '/admin') navigate('/admin/news', true);
   }, [route]);
-  const reviews = session?.role === 'admin' || session?.role === 'editor';
   const signOut = async () => {
     if (session?.signOutUrl) return location.assign(session.signOutUrl);
     await api.logout();
@@ -58,7 +56,6 @@ function App() {
             <nav>
               <Link href="/admin/news" aria-current={route.startsWith('/admin/news') ? 'page' : undefined}>{t.articles}</Link>
               <Link href="/admin/media" aria-current={route === '/admin/media' ? 'page' : undefined}>{t.media}</Link>
-              {reviews && <Link href="/admin/publications" aria-current={route === '/admin/publications' ? 'page' : undefined}>{t.publications}</Link>}
               {session.role === 'admin' && <Link href="/admin/users" aria-current={route === '/admin/users' ? 'page' : undefined}>{t.users}</Link>}
             </nav>
           )}
@@ -74,7 +71,6 @@ function App() {
           : session === null ? <Login onDone={() => void load()} />
           : <SessionContext value={session}>{article ? <Suspense fallback={<p className="quiet">{t.loading}</p>}><EditorPage key={path} id={article} /></Suspense>
           : route === '/admin/media' ? <MediaPage />
-          : route === '/admin/publications' && reviews ? <PublicationsPage />
           : route === '/admin/users' && session.role === 'admin' ? <UsersPage /> : <Dashboard />}</SessionContext>}
       </main>
     </LocaleContext>

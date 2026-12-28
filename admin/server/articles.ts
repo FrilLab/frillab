@@ -33,7 +33,6 @@ export type Stored = {
   published: { slug: string; contentHash: string } | null;
   validation: { at: string; issues: Issue[] } | null;
   reviewNote: string | null;
-  lastError: string | null;
   translations: { id: string; locale: Article['locale'] }[];
 };
 export type ArticleSummary = Pick<Article, 'id' | 'slug' | 'title' | 'category' | 'locale' | 'status'> & {
@@ -41,7 +40,6 @@ export type ArticleSummary = Pick<Article, 'id' | 'slug' | 'title' | 'category' 
   savedAt: string;
   author: string;
   live: boolean;
-  failed: boolean;
   /** How the signed-in person may delete it now. A public article is withdrawn from the site first. */
   removal: 'delete' | 'withdraw' | null;
 };
@@ -66,7 +64,6 @@ export type PostRow = {
   published_hash: string | null;
   validation: string | null;
   review_note: string | null;
-  last_error: string | null;
   created_at: string;
   updated_at: string;
   aliases: string;
@@ -124,28 +121,22 @@ export class ArticleService {
     const { results } = await this.db
       .prepare(
         `SELECT p.id, p.slug, p.title, p.category, p.topic, p.language AS locale, p.status, p.updated_at AS savedAt, ${NAME} AS author,
-           p.published_revision_id IS NOT NULL AS live, p.last_error IS NOT NULL AS failed, p.author_id AS authorId
+           p.published_revision_id IS NOT NULL AS live, p.author_id AS authorId
          FROM posts p JOIN users u ON u.id = p.author_id ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
          ORDER BY p.updated_at DESC, p.id LIMIT ? OFFSET ?`,
       )
       .bind(...values, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE)
-      .all<Omit<ArticleSummary, 'live' | 'failed' | 'removal'> & { live: number; failed: number; authorId: string }>();
+      .all<Omit<ArticleSummary, 'live' | 'removal'> & { live: number; authorId: string }>();
     return paged(results.map(({ authorId, ...row }): ArticleSummary => {
       const live = Boolean(row.live);
       const actions = actionsFor(who, { authorId, status: row.status, live });
-      return { ...row, live, failed: Boolean(row.failed), removal: actions.includes('delete') ? 'delete' : actions.includes('archive') ? 'withdraw' : null };
+      return { ...row, live, removal: actions.includes('delete') ? 'delete' : actions.includes('archive') ? 'withdraw' : null };
     }), PAGE_SIZE);
   }
-  /** Articles that can go out together with one build. */
+  /** Articles that can go out together. */
   async approved(): Promise<string[]> {
     const { results } = await this.db.prepare("SELECT id FROM posts WHERE status = 'approved' ORDER BY updated_at LIMIT 50").all<{ id: string }>();
     return results.map((row) => row.id);
-  }
-
-  /** Which of these belong to the person. */
-  async own(who: Identity, ids: string[]): Promise<Set<string>> {
-    const { results } = await this.db.prepare('SELECT id FROM posts WHERE author_id = ? AND id IN (SELECT value FROM json_each(?))').bind(who.id, JSON.stringify(ids)).all<{ id: string }>();
-    return new Set(results.map((row) => row.id));
   }
 
   private row(id: string) {
@@ -194,7 +185,7 @@ export class ArticleService {
       savedAt: row.updated_at, author: row.author, actions: actionsFor(who, targetOf(row)),
       published: row.published_revision_id ? { slug: row.published_slug!, contentHash: row.published_hash! } : null,
       validation: row.validation ? JSON.parse(row.validation) : null,
-      reviewNote: row.review_note, lastError: row.last_error, translations: results,
+      reviewNote: row.review_note, translations: results,
     };
   }
   async get(who: Identity, id: string) {
@@ -245,29 +236,31 @@ export class ArticleService {
   }
 
   async create(who: Identity, input: unknown, body: unknown, reason: Reason = 'save') {
-    const doc = this.check(input, body);
-    return this.insert(who, doc, reason, null);
+    return this.insert(who, this.check(input, body), reason);
   }
 
-  private async insert(who: Identity, doc: Document, reason: Reason, live: { publishedAt: string; createdAt: string; aliases: string[] } | null) {
+  /** `published` adds the statements that show an article of the old site, in the same transaction. */
+  private async insert(who: Identity, doc: Document, reason: Reason, published?: (revision: string) => Promise<Statement[]>) {
     const at = this.now().toISOString();
     const { article } = doc;
     const hash = await contentHash(doc);
     const revision = await this.revise(who, doc, hash, reason, at, article.id);
     const columns = {
-      id: article.id, status: live ? 'published' : 'draft', author_id: who.id, ...this.columns(article),
-      current_revision_id: revision.id, created_at: live?.createdAt ?? at, updated_at: at,
-      ...(live ? { published_revision_id: revision.id, published_slug: article.slug, published_at: live.publishedAt } : {}),
+      id: article.id, status: published ? 'published' : 'draft', author_id: who.id, ...this.columns(article),
+      current_revision_id: revision.id, created_at: published ? article.createdAt : at, updated_at: at,
+      ...(published ? { published_revision_id: revision.id, published_slug: article.slug, published_at: article.publishedAt } : {}),
     };
     const names = Object.keys(columns);
+    const extra = (await published?.(revision.id)) ?? [];
     try {
       await this.db.batch([
         this.db.prepare(`INSERT INTO posts (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`).bind(...Object.values(columns)),
         ...revision.statements,
         this.db
           .prepare('INSERT INTO post_aliases (language, slug, post_id) SELECT ?, value, ? FROM json_each(?)')
-          .bind(article.locale, article.id, JSON.stringify(live?.aliases ?? [])),
-        audit(this.db, at, who.id, reason === 'import' ? 'import' : 'create', 'post', article.id),
+          .bind(article.locale, article.id, JSON.stringify(published ? article.aliases : [])),
+        audit(this.db, at, who.id, reason === 'import' ? 'import' : 'create', 'post', article.id, published ? 'published' : null),
+        ...extra,
       ]);
     } catch (error) {
       if (violates(error, 'posts.id')) {
@@ -286,9 +279,10 @@ export class ArticleService {
   /**
    * Registers a finished document. Frontmatter is input here and nothing more: it is
    * validated, copied to the database, and the database is authoritative from then on.
-   * `live` reports what the public site serves, for articles published before the CMS existed.
+   * Tools and people import drafts. Only the migration command passes `publish`, for
+   * articles the site already served from files.
    */
-  async import(who: Identity, markdown: string, live: () => Promise<Record<string, string>>): Promise<{ saved: Stored; created: boolean }> {
+  async import(who: Identity, markdown: string, publish?: (doc: Document, revision: string) => Promise<Statement[]>): Promise<{ saved: Stored; created: boolean }> {
     let doc: Document;
     try {
       doc = parseDocument(markdown);
@@ -298,8 +292,8 @@ export class ArticleService {
     }
     doc = { ...doc, ...this.check(doc.article, doc.body) };
     const { article } = doc;
-    const adopt = article.status === 'published' && who.role === 'admin' && article.publishedAt !== null;
-    if (article.status !== 'draft' && !adopt) throw new ApiError(422, 'import.not_draft');
+    const live = publish && article.status === 'published' && article.publishedAt !== null;
+    if (article.status !== 'draft' && !live) throw new ApiError(422, 'import.not_draft');
     const hash = await contentHash(doc);
     const existing = await this.row(article.id);
     if (existing) {
@@ -307,10 +301,11 @@ export class ArticleService {
       if (existing.content_hash === hash && (existing.author_id === who.id || who.role === 'admin')) return { saved: await this.get(who, article.id), created: false };
       throw new ApiError(409, 'article.exists', { detail: article.id });
     }
-    // “Published” is a claim. Only the live site can confirm it, and only for this exact content.
-    if (adopt && (await live())[article.id] !== hash) throw new ApiError(422, 'import.not_live');
-    const saved = await this.insert(who, doc, 'import', adopt ? { publishedAt: article.publishedAt!, createdAt: article.createdAt, aliases: article.aliases } : null);
-    return { saved, created: true };
+    if (live) {
+      const issues = await this.validate(doc, { links: false });
+      if (hasErrors(issues)) throw new ApiError(422, 'article.invalid', { issues, detail: article.id });
+    }
+    return { saved: await this.insert(who, doc, 'import', live ? (revision) => publish(doc, revision) : undefined), created: true };
   }
 
   async save(who: Identity, id: string, etag: string, input: unknown, body: unknown, reason: Reason): Promise<Stored> {
@@ -336,7 +331,7 @@ export class ArticleService {
     const revision = await this.revise(who, doc, hash, reason, replace ? row.revised_at : at, postAt(id, row.version));
     const columns = {
       ...this.columns(doc.article), status: next(row.status, 'edit')!, current_revision_id: revision.id, updated_at: at,
-      validation: null, last_error: null, version: row.version + 1,
+      validation: null, version: row.version + 1,
       ...(row.status === 'draft' ? {} : { review_note: null }),
     };
     try {
@@ -473,6 +468,21 @@ export class ArticleService {
       review ? [this.decision(who, row, 'changes_requested', note)] : []);
   }
 
+  /** The version readers see, whatever has been written since. Null when it was withdrawn or replaced meanwhile. */
+  async published(id: string, revision: string): Promise<Document | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT r.meta, r.content_key, p.published_at, COALESCE(s.updated_at, MAX(r.created_at, p.published_at)) AS updated_at, p.created_at
+         FROM posts p JOIN post_revisions r ON r.id = p.published_revision_id LEFT JOIN published_posts s ON s.post_id = p.id WHERE p.id = ? AND r.id = ?`,
+      )
+      .bind(id, revision)
+      .first<{ meta: string; content_key: string; published_at: string; updated_at: string; created_at: string }>();
+    const bytes = row && (await this.store.read(row.content_key));
+    if (!bytes) return null;
+    const article = { ...migrate(JSON.parse(row.meta)), status: 'published', createdAt: row.created_at, publishedAt: row.published_at, updatedAt: row.updated_at, aliases: [] } as unknown as Article;
+    return { article, body: new TextDecoder().decode(bytes) };
+  }
+
   async history(who: Identity, id: string) {
     await this.open(who, id);
     const [revisions, events] = await Promise.all([
@@ -514,7 +524,7 @@ export class ArticleService {
     return { name: `${article.slug}.${article.locale}.md`, markdown: serializeDocument({ article, body }) };
   }
 
-  /** Withdrawing and deleting are separate steps: an article that is still public cannot be deleted here. `PublishingService.start` does both. */
+  /** An article that is still public cannot be deleted here. `PublishingService.run` withdraws it in the same step. */
   async remove(who: Identity, id: string, etag: string) {
     const { row } = await this.expect(who, id, etag, 'delete');
     const at = this.now().toISOString();

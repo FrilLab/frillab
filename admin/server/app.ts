@@ -6,8 +6,8 @@ import { type Database, pageOf, violates } from './db';
 import { ApiError } from './errors';
 import type { LinkChecker } from './links';
 import { type MediaFilter, MediaService, readLimited } from './media';
-import type { Publisher } from './publisher';
-import { type PublishJob, PublishingService } from './publishing';
+import { PublishedStore } from './published';
+import { type PublishAction, publishActions, PublishingService, type Purge } from './publishing';
 import { type BlobStorage, ObjectStore } from './storage';
 import { type Identity, type Role, UserService } from './users';
 
@@ -17,7 +17,8 @@ export type Services = {
   auth: Authenticator;
   limiter: RateLimiter;
   links: LinkChecker;
-  publisher: Publisher;
+  /** Clears public responses from the shared cache. */
+  purge: Purge;
   automation: boolean;
   /** Origin of the public site, or empty when it is served from the same address. */
   siteUrl: string;
@@ -57,7 +58,8 @@ export function createApp(services: Services) {
   const users = new UserService(db, now);
   const articles = new ArticleService(db, store, services.links, now);
   const media = new MediaService(db, store, now);
-  const publishing = new PublishingService(db, articles, media, services.publisher, now);
+  const log = services.log ?? console.error;
+  const publishing = new PublishingService(db, store, articles, media, new PublishedStore(db, store, media), services.purge, now, log);
 
   const body = async (request: Request): Promise<Record<string, unknown>> => {
     if (!/^application\/json\b/.test(request.headers.get('content-type') ?? '')) throw new ApiError(415, 'request.type');
@@ -106,13 +108,6 @@ export function createApp(services: Services) {
     }
   };
 
-  /** A job as the person may see it: authors follow their own articles and learn nothing about others in the batch. */
-  const visible = async (who: Identity, job: PublishJob | null): Promise<PublishJob | null> => {
-    if (!job || reviewers.includes(who.role)) return job;
-    const own = await articles.own(who, job.items.map((item) => item.id));
-    return own.size ? { ...job, title: '', url: null, items: job.items.filter((item) => own.has(item.id)) } : null;
-  };
-
   const admin: Role[] = ['admin'];
   const reviewers: Role[] = ['admin', 'editor'];
   const staff: Role[] = ['admin', 'editor', 'author'];
@@ -128,12 +123,11 @@ export function createApp(services: Services) {
     route('GET', '/session', all, async ({ who }) =>
       json({ name: who.name, role: who.role, siteUrl: services.siteUrl, signOutUrl: services.auth.signOutUrl ?? null } satisfies Session)),
     route('GET', '/articles', staff, async ({ who, url: { searchParams: q } }) => {
-      const [list, job, approved] = await Promise.all([
+      const [list, approved] = await Promise.all([
         articles.list(who, { status: q.get('status') ?? '', category: q.get('category') ?? '', topic: q.get('topic') ?? '', query: q.get('q') ?? '', page: pageOf(q.get('page')) }),
-        publishing.active(),
         reviewers.includes(who.role) ? articles.approved() : [],
       ]);
-      return json({ ...list, approved, job: reviewers.includes(who.role) ? job : null });
+      return json({ ...list, approved });
     }),
     route('POST', '/articles', staff, async (c) => {
       const input = await body(c.request);
@@ -143,15 +137,12 @@ export function createApp(services: Services) {
       const parsed = importSchema.safeParse(await body(c.request));
       if (!parsed.success) throw new ApiError(422, 'import.invalid', { detail: parsed.error.issues[0]?.message });
       return once(c, parsed.data.markdown, c.who.role === 'automation', async () => {
-        const { saved, created } = await articles.import(c.who, parsed.data.markdown, () => services.publisher.live());
+        const { saved, created } = await articles.import(c.who, parsed.data.markdown);
         const issues = await articles.validate(saved, { links: false });
         return { status: created ? 201 : 200, value: { id: saved.article.id, status: saved.article.status, contentHash: saved.contentHash, created, issues } };
       });
     }),
-    route('GET', '/articles/' + id, staff, async ({ who, params }) => {
-      const [saved, job] = await Promise.all([articles.get(who, params[0]), publishing.active(params[0])]);
-      return json({ ...saved, job: await visible(who, job) });
-    }),
+    route('GET', '/articles/' + id, staff, async ({ who, params }) => json(await articles.get(who, params[0]))),
     route('PUT', '/articles/' + id, staff, async (c) => {
       const input = await body(c.request);
       return json(await articles.save(c.who, c.params[0], etag(c.request), input.article, input.body, input.autosave === true ? 'autosave' : 'save'));
@@ -173,21 +164,13 @@ export function createApp(services: Services) {
     route('GET', '/articles/' + id + '/history/' + uuid, staff, async ({ who, params }) => json(await articles.revision(who, params[0], params[1]))),
     route('POST', '/articles/' + id + '/history/' + uuid, staff, async (c) => json(await articles.restore(c.who, c.params[0], etag(c.request), c.params[1]))),
 
-    route('GET', '/publish', reviewers, async ({ url }) => json(await publishing.recent(pageOf(url.searchParams.get('page'))))),
     route('POST', '/publish', reviewers, async (c) => {
       const input = await body(c.request);
       const ids = Array.isArray(input.ids) ? input.ids.filter((v) => typeof v === 'string') : [];
-      if (input.action !== 'publish' && input.action !== 'archive' && input.action !== 'delete') throw new ApiError(422, 'publish.action');
-      const { action } = input;
-      return once(c, JSON.stringify([action, ids]), false, async () => ({ status: 202, value: await publishing.start(c.who, ids, action) }));
+      const action = input.action as PublishAction;
+      if (!publishActions.includes(action)) throw new ApiError(422, 'publish.action');
+      return once(c, JSON.stringify([action, ids]), false, async () => ({ status: 200, value: await publishing.run(c.who, ids, action) }));
     }),
-    route('GET', '/publish/([0-9a-f-]+)', reviewers, async ({ params }) => json(await publishing.get(params[0]))),
-    route('POST', '/publish/([0-9a-f-]+)/refresh', staff, async ({ who, params }) => {
-      if (!(await visible(who, await publishing.get(params[0])))) throw new ApiError(404, 'publish.not_found');
-      return json(await visible(who, await publishing.refresh(params[0])));
-    }),
-    route('POST', '/publish/([0-9a-f-]+)/cancel', reviewers, async ({ params }) => json(await publishing.cancel(params[0]))),
-
     route('GET', '/media', staff, async ({ who, url: { searchParams: q } }) => {
       const view = q.get('view') as MediaFilter['view'];
       const page = pageOf(q.get('page'));
@@ -254,12 +237,7 @@ export function createApp(services: Services) {
 
   async function handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    const publicFile = /^\/media\/([^/]+)$/.exec(url.pathname);
     try {
-      if (publicFile) {
-        if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 });
-        return await media.serve(request, publicFile[1], null);
-      }
       if (url.pathname.startsWith('/admin/api/')) return await api(request, url);
       if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) {
         const response = await services.assets(url.pathname.slice('/admin'.length) || '/', request);
@@ -272,21 +250,21 @@ export function createApp(services: Services) {
     } catch (error) {
       if (error instanceof ApiError) return json({ error: { code: error.code, ...error.extra } }, error.status);
       const incident = crypto.randomUUID().slice(0, 8);
-      (services.log ?? console.error)({ incident, path: url.pathname, error: error instanceof Error ? error.stack : String(error) });
+      log({ incident, path: url.pathname, error: error instanceof Error ? error.stack : String(error) });
       return json({ error: { code: 'server.error', detail: incident } }, 500);
     }
   }
 
-  /** Runs on a schedule: moves a publication along and removes leftovers. One failure does not stop the rest. */
+  /** Runs on a schedule: renders outdated public articles and removes leftovers. One failure does not stop the rest. */
   async function maintain() {
     const before = new Date(now().getTime() - KEEP_IDEMPOTENCY_MS).toISOString();
     const results = await Promise.allSettled([
-      publishing.advance(),
+      publishing.refresh(),
       store.sweep(),
       db.prepare('DELETE FROM idempotency_keys WHERE created_at < ?').bind(before).run(),
     ]);
-    for (const result of results) if (result.status === 'rejected') (services.log ?? console.error)({ task: 'maintain', error: String(result.reason) });
+    for (const result of results) if (result.status === 'rejected') log({ task: 'maintain', error: String(result.reason) });
   }
 
-  return { handle, maintain, users, articles };
+  return { handle, maintain, users, articles, publishing };
 }

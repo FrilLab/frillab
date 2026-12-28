@@ -10,7 +10,7 @@ The official website for [FrilLab](https://github.com/FrilLab). Production targe
 
 React 19, TypeScript 7, Oxlint, Vite, Tailwind CSS 4, shadcn/ui (New York, neutral), Node.js 24, npm, Cloudflare Workers Static Assets.
 
-The public website has no runtime server, database, tracking SDK or application secrets. Pages are prerendered at build time. News is written in a separate, authenticated [admin](docs/NEWS.md) that publishes through pull requests; it has not been deployed yet.
+The homepage and project pages are prerendered static files without a server, database, tracking SDK or secrets. News is written in an authenticated [admin](docs/NEWS.md) and served from Cloudflare D1 and R2; publishing an article needs no deployment.
 
 ## Development
 
@@ -20,6 +20,7 @@ npm run dev
 npm run check
 npm run preview
 npm run admin      # write and publish News locally
+npm run admin:dev  # the same, following code changes
 npm run test:e2e   # the same in Chrome
 ```
 

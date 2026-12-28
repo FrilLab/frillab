@@ -32,7 +32,7 @@ const drag = (page: Page, on: string, event: 'dragover' | 'drop', files: Dropped
 
 describe('dropping Markdown', () => {
   before(async () => {
-    t = await open({ site: false });
+    t = await open();
     await t.signIn();
     t.watch(t.page);
   });

@@ -80,7 +80,6 @@
         "draft",
         "review",
         "approved",
-        "publishing",
         "published",
         "archived"
       ]
@@ -252,7 +251,7 @@
     },
     "aliases": {
       "default": [],
-      "description": "Previously published slugs. The build redirects them.",
+      "description": "Previously published slugs. The site redirects them.",
       "maxItems": 20,
       "type": "array",
       "items": {

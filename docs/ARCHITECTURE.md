@@ -10,9 +10,9 @@ Browser → Cloudflare edge → static assets in dist/
 - public/_redirects defines exact, temporary redirects to approved destinations; no user-controlled destinations.
 - public/_headers defines security headers and immutable caching for hashed assets.
 - Unknown URLs return 404, not an SPA fallback.
-- The public deployment has no Worker script, authentication, API, database or analytics.
-- News pages are static files built from `content/` by `scripts/build-news.tsx`, with a small script for search, copying and video. Text works without JavaScript.
-- The News admin is a second Worker, `frillab-admin`, at `cms.frillab.com` and `frillab.com/media/*`, with D1 for metadata and R2 for text and media. It publishes by adding Markdown to this repository through a pull request. See [News operations](NEWS.md).
+- The static deployment, Worker `frillab`, has no script, authentication, API, database or analytics.
+- News is served by the Worker `frillab-admin` from D1 and R2, on the routes `/news*`, `/ko/news*`, `/ja/news*`, `/sitemap*` and `/media/*`. Pages are complete HTML; a small script adds search, copying and video.
+- The same Worker is the News admin at `cms.frillab.com`, behind Cloudflare Access. Publishing changes D1 and R2 and clears the cache. It never touches this repository or a deployment. See [News operations](NEWS.md).
 - This repository contains only the website. Asset production, resource installation, video rendering and news automation belong elsewhere; see [project responsibilities](ECOSYSTEM.md#project-responsibilities).
 
 Add a project only when public disclosure is approved. Publish verified public GitHub links only; leave FrilStudio unlinked and add service website destinations individually after deployment and reachability are verified. Keep private implementation and credentials out of the static bundle. For interactive features, prefer native HTML or small React components; add new dependencies only when justified.

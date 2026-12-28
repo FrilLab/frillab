@@ -1,6 +1,6 @@
 # Cloudflare deployment
 
-This page covers the public site: Workers Static Assets, not an application Worker or a reverse proxy. The News admin is deployed separately; see [News on Cloudflare](NEWS_CLOUDFLARE.md). The production custom domain target is frillab.com. Do not modify studio.frillab.com.
+This page covers the homepage and project pages: Workers Static Assets, not an application Worker or a reverse proxy. News and its admin are another Worker, deployed separately; see [News on Cloudflare](NEWS_CLOUDFLARE.md). The production custom domain target is frillab.com. Do not modify studio.frillab.com.
 
 ## Recommended: Cloudflare Workers Builds
 
@@ -26,7 +26,7 @@ curl -I https://frillab.com/this-page-does-not-exist
 curl -fsS https://frillab.com/sitemap.xml
 ```
 
-Expected: 200, 200, 200, 404 (Studio is not yet linked), 302 to GitHub, 404, valid sitemap. Inspect the Strict-Transport-Security, Content-Security-Policy, keyboard focus, mobile layout and both system color schemes. Confirm public GitHub destination links work; add Studio and other service websites only after their public deployment is verified. Roll back via Cloudflare deployment history if needed.
+Expected (`/news` and `/sitemap.xml` come from the News Worker): 200, 200, 200, 404 (Studio is not yet linked), 302 to GitHub, 404, valid sitemap. Inspect the Strict-Transport-Security, Content-Security-Policy, keyboard focus, mobile layout and both system color schemes. Confirm public GitHub destination links work; add Studio and other service websites only after their public deployment is verified. Roll back via Cloudflare deployment history if needed.
 
 GitHub Actions validates only; it has no Cloudflare token or production deployment permissions. The Cloudflare account connection, initial deploy, DNS and public endpoint checks must be completed by an authorized operator.
 

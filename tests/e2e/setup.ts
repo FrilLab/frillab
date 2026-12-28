@@ -8,13 +8,11 @@ import { startLocal } from '../../admin/server/local';
 const shots = process.env.SHOTS;
 
 /** A private server and browser, so test files can run side by side. */
-export async function open({ site = true } = {}) {
+export async function open() {
   const root = await mkdtemp(join(tmpdir(), 'frillab-e2e-'));
   if (shots) await mkdir(shots, { recursive: true });
   const server = await startLocal({
     root, port: 0, adminKey: 'key', automationToken: 'auto', links: { check: async () => [] },
-    // Vite allows one build per project at a time, so only one test file may build the site.
-    ...(site ? {} : { build: async () => {} }),
   });
   // One after the other: a failed start must not leave the other half running.
   const browser = await chromium.launch({ channel: 'chrome' }).catch(async (error) => {

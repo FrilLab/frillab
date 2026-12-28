@@ -40,8 +40,8 @@ function permitted(who: Identity, action: Action, post: Target): boolean {
   }
 }
 function possible(action: Action, { status, live }: Target): boolean {
-  if (action === 'archive') return live && status !== 'publishing';
-  if (action === 'delete') return !live && status !== 'publishing';
+  if (action === 'archive') return live;
+  if (action === 'delete') return !live;
   return next(status, action) !== null;
 }
 export const seesAll = (who: Identity) => who.role === 'admin' || who.role === 'editor';

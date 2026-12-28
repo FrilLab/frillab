@@ -8,7 +8,7 @@ const people: Record<string, Page> = {};
 
 describe('people with different roles', () => {
   before(async () => {
-    t = await open({ site: false });
+    t = await open();
     for (const role of ['admin', 'editor', 'author'] as const) {
       const context = await t.browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 800 } });
       context.setDefaultTimeout(6_000);
@@ -71,7 +71,7 @@ describe('people with different roles', () => {
     await t.shot('confirm-sources', admin);
     await admin.getByRole('checkbox').check();
     await publish.click();
-    await admin.locator('[data-status="publishing"]').first().waitFor();
+    await admin.locator('[data-status="published"]').first().waitFor();
   });
 
   test('an administrator adds and deactivates people, but not themselves', async () => {

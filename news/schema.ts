@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * Single source of truth for the article contract. The static build, the admin
+ * Single source of truth for the article contract. The public site, the admin
  * API, the editor and the published JSON Schema are all derived from here.
  */
 export const SCHEMA_VERSION = 1;
@@ -13,12 +13,11 @@ export const statuses = [
   'draft',
   'review',
   'approved',
-  'publishing',
   'published',
   'archived',
 ] as const;
 /** First path segments below /news that a slug must not shadow. */
-export const reservedSlugs = ['topic', 'category', 'tag', 'page', 'feed', 'rss', 'search', 'manifest'];
+export const reservedSlugs = ['topic', 'category', 'tag', 'page', 'feed', 'rss', 'search', 'manifest', 'assets'];
 
 export type NewsLocale = (typeof newsLocales)[number];
 export type Category = (typeof categories)[number];
@@ -96,7 +95,7 @@ export const articleSchema = z.strictObject({
     .array(slug)
     .max(20)
     .default([])
-    .describe('Previously published slugs. The build redirects them.'),
+    .describe('Previously published slugs. The site redirects them.'),
   origin: origin.nullable().default(null),
   // No default here: it would change the content hash of articles that are already approved.
   aiNotice: z
@@ -135,7 +134,7 @@ export const importSchema = z.strictObject({
     .describe('A complete document: YAML frontmatter followed by Markdown.'),
 });
 
-/** Published next to an article so the build knows dimensions without fetching media. */
+/** What rendering needs to know about a file, such as its dimensions. */
 export const mediaManifestSchema = z.strictObject({
   id: mediaId,
   contentType: z.string(),

@@ -1,8 +1,10 @@
+import { exports, WorkerEntrypoint } from 'cloudflare:workers';
 import { createApp } from './app';
-import { AccessAuthenticator, type RateLimiter } from './auth';
+import { AccessAuthenticator } from './auth';
+import { misconfigured } from './config';
 import type { Database } from './db';
 import { fetchProbe, HttpLinkChecker } from './links';
-import { GitHubPublisher } from './publisher-github';
+import { createPublicSite, publicRequest } from './public';
 import { type R2BucketLike, R2Storage } from './storage-r2';
 
 type Env = {
@@ -13,87 +15,69 @@ type Env = {
   CLOUDFLARE_ACCESS_TEAM_DOMAIN: string;
   CLOUDFLARE_ACCESS_AUD: string;
   AUTOMATION_ENABLED?: string;
-  GITHUB_REPOSITORY: string;
-  GITHUB_BRANCH: string;
-  GITHUB_TOKEN: string;
   SITE_URL: string;
   CMS_URL: string;
 };
 
-const bindings = ['ASSETS', 'DB', 'MEDIA_BUCKET', 'RATE_LIMITER'] as const satisfies (keyof Env)[];
-/** An origin without a path, so it can be compared and joined safely. */
-const origin = /^https:\/\/[a-z0-9.-]+$/;
-const settings = {
-  CLOUDFLARE_ACCESS_TEAM_DOMAIN: /^[a-z0-9-]+\.cloudflareaccess\.com$/,
-  CLOUDFLARE_ACCESS_AUD: /^[0-9a-f]{64}$/,
-  GITHUB_REPOSITORY: /^[\w.-]+\/[\w.-]+$/,
-  GITHUB_BRANCH: /^[\w./-]+$/,
-  GITHUB_TOKEN: /^\S{20,}$/,
-  SITE_URL: origin,
-  CMS_URL: origin,
-} as const satisfies Partial<Record<keyof Env, RegExp>>;
-/** Settings of the local test sign-in. Seeing one here means a development setup reached production. */
-const localOnly = ['LOCAL_AUTH', 'LOCAL_ADMIN_KEY', 'AUTOMATION_TOKEN'];
-
-/** Names of settings that are missing, malformed or must not exist. */
-export const misconfigured = (env: Record<string, unknown>) => [
-  ...bindings.filter((name) => !env[name]),
-  ...Object.entries(settings).filter(([name, pattern]) => typeof env[name] !== 'string' || !pattern.test(env[name])).map(([name]) => name),
-  ...localOnly.filter((name) => name in env),
-];
-
-/** Reads the edge cache. `caches.default` exists only in Workers. */
-const edge = () => (globalThis as { caches?: { default?: Cache } }).caches?.default;
+let site: ReturnType<typeof createPublicSite> | undefined;
+/**
+ * Everything readers get, and the only entrypoint with a shared cache (see `exports` in wrangler.jsonc).
+ * The admin runs in the other one, so its responses cannot be stored, whatever headers they carry.
+ */
+export class PublicSite extends WorkerEntrypoint<Env> {
+  fetch(request: Request) {
+    const { env } = this;
+    site ??= createPublicSite({ db: env.DB, storage: new R2Storage(env.MEDIA_BUCKET), assets: (path) => env.ASSETS.fetch('https://assets.local/news' + path) });
+    return site(request);
+  }
+  /** A cache can only be cleared from the entrypoint that owns it. */
+  async purge(tags: string[]) {
+    if (!this.ctx.cache) throw new Error('Workers Cache is not enabled');
+    const { success, errors } = await this.ctx.cache.purge({ tags });
+    if (!success) throw new Error(errors.map((error) => `${error.code} ${error.message}`).join('; '));
+  }
+}
 
 let app: ReturnType<typeof createApp> | undefined;
-function build(env: Env) {
-  const limiter: RateLimiter = { take: async (key) => (await env.RATE_LIMITER.limit({ key })).success };
-  return createApp({
+const build = (env: Env) =>
+  createApp({
     db: env.DB,
     storage: new R2Storage(env.MEDIA_BUCKET),
     auth: new AccessAuthenticator({ teamDomain: env.CLOUDFLARE_ACCESS_TEAM_DOMAIN, audience: env.CLOUDFLARE_ACCESS_AUD }),
-    limiter,
+    limiter: { take: async (key) => (await env.RATE_LIMITER.limit({ key })).success },
     links: new HttpLinkChecker(fetchProbe),
-    publisher: new GitHubPublisher({
-      repository: env.GITHUB_REPOSITORY,
-      token: env.GITHUB_TOKEN,
-      branch: env.GITHUB_BRANCH,
-      siteUrl: env.SITE_URL,
-      requiredChecks: ['validate', 'dependency-review'],
-    }),
+    purge: (tags) => exports.PublicSite.purge(tags),
     automation: env.AUTOMATION_ENABLED === 'true',
     siteUrl: env.SITE_URL,
     assets: async (path, request) => {
       const base = new URL(request.url).origin;
-      const found = await env.ASSETS.fetch(base + path);
-      return found.status === 404 && !path.startsWith('/assets/') ? env.ASSETS.fetch(base + '/') : found;
+      const found = await env.ASSETS.fetch(base + (path === '/' ? '/index.html' : path));
+      return found.status === 404 && !path.startsWith('/assets/') ? env.ASSETS.fetch(base + '/index.html') : found;
     },
   });
-}
 
 export default {
-  async fetch(request: Request, env: Env, context: { waitUntil(promise: Promise<unknown>): void }) {
+  async fetch(request: Request, env: Env) {
     const problems = misconfigured(env);
     if (problems.length) {
       // Fail closed. Names help the operator; values never leave the environment.
       console.error({ code: 'config.invalid', problems });
       return Response.json({ error: { code: 'config.invalid' } }, { status: 503, headers: { 'cache-control': 'no-store' } });
     }
-    app ??= build(env);
     const url = new URL(request.url);
-    if (!url.pathname.startsWith('/media/')) {
-      // The admin answers on one address only. Another route to this Worker leads nowhere.
-      if (url.origin !== env.CMS_URL) return new Response('Not found', { status: 404 });
+    // Each address answers for one half only: no admin on the public one, no public cache behind Access.
+    if (url.origin === env.CMS_URL) {
       if (url.pathname === '/') return Response.redirect(env.CMS_URL + '/admin/news', 302);
+      app ??= build(env);
       return app.handle(request);
     }
-    const cache = request.method === 'GET' && !request.headers.has('range') ? edge() : undefined;
-    const key = url.origin + url.pathname;
-    const hit = await cache?.match(key);
-    if (hit) return hit;
-    const response = await app.handle(request);
-    if (cache && response.status === 200) context.waitUntil(cache.put(key, response.clone()));
-    return response;
+    const reader = url.origin === env.SITE_URL ? publicRequest(request) : null;
+    if (!reader) return new Response('Not found', { status: 404 });
+    if (reader instanceof Response) return reader;
+    // Pages are few and cached. Search has endless addresses, so it is limited per reader.
+    if (url.pathname.endsWith('/search.json') && !(await env.RATE_LIMITER.limit({ key: 'search:' + (request.headers.get('cf-connecting-ip') ?? '') })).success)
+      return new Response(null, { status: 429, headers: { 'cache-control': 'no-store', 'retry-after': '60' } });
+    return exports.PublicSite.fetch(reader);
   },
 
   async scheduled(_event: unknown, env: Env) {
