@@ -32,10 +32,12 @@ describe('publishing in a browser', () => {
     await note.waitFor({ state: 'hidden' });
     const license = t.page.getByLabel('License');
     assert.equal(await license.inputValue(), 'CC-BY-4.0', 'the suggestion follows the note');
+    // Also a choice that equals the suggestion.
     await license.selectOption('all-rights-reserved');
+    await license.selectOption('CC-BY-4.0');
     await t.page.getByLabel('Drafted with AI assistance').check();
+    assert.equal(await license.inputValue(), 'CC-BY-4.0', 'a choice stays');
     await t.page.getByLabel('Drafted with AI assistance').uncheck();
-    assert.equal(await license.inputValue(), 'all-rights-reserved', 'a choice stays');
     await t.page.getByTestId('cover-file').setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from(png(2400, 1350, { seed: 90 })) });
     await t.page.getByLabel('Alternative text').fill('Grey cover');
     await t.page.getByTestId('upload-size').filter({ hasText: '1920×1080' }).waitFor();

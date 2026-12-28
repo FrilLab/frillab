@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { DocumentError, type Issue, parseDocument, serializeDocument } from '../../news/document';
-import { type Article, defaultLicense } from '../../news/schema';
+import type { Article } from '../../news/schema';
 import type { Draft } from './use-document';
 
 const frontmatter = /^\s*---\r?\n[\s\S]*?\n---(?:\r?\n|$)/;
@@ -39,7 +39,7 @@ export function useSource(draft: Draft, fixedId: () => string | null, edit: (cha
       // The server owns the state and the times, whatever the text claims.
       const { status, createdAt, updatedAt, publishedAt, aliases } = draft.article;
       // Optional fields that the text leaves out must go, not keep their old value.
-      setShown(edit({ topic: undefined, aiNotice: undefined, license: id ? undefined : defaultLicense(article), ...article, status, createdAt, updatedAt, publishedAt, aliases }, body));
+      setShown(edit({ topic: undefined, aiNotice: undefined, license: undefined, ...article, status, createdAt, updatedAt, publishedAt, aliases }, body));
       setIssues([]);
       return true;
     } catch (error) {

@@ -35,6 +35,12 @@ describe('the Markdown source view', () => {
     assert.equal(await t.page.locator('.title-input').inputValue(), 'Vite 개발 서버 네트워크 노출 시 원격 코드 실행 주의');
     assert.equal(await t.page.getByLabel('Tags').inputValue(), 'vite');
     assert.match(await bodyOf(t.page).inputValue(), /^## 요약/);
+    // The document names no terms, so nobody has chosen any, whatever happens to the note.
+    const license = t.page.getByLabel('License', { exact: true });
+    assert.equal(await license.inputValue(), '');
+    await t.page.getByLabel('AI의 도움으로').uncheck();
+    await t.page.getByLabel('AI의 도움으로').check();
+    assert.equal(await license.inputValue(), '');
     await saved(t.page);
     assert.match(t.page.url(), /\/pasted-article-ko$/);
   });
